@@ -71,3 +71,76 @@ def plan(mode, cap_bytes, h_curve=None, t_comp=None, tau=None, t_memcpy=None, wi
     slots = chunks * modes.SLOTS_PER_CHUNK
     return Plan(chunks, slots, pass_tokens, int(window), ledger.mtp + ledger.mtp_record, mtp == "resident", False,
                 ledger.expected_peak_bytes(chunks), estimate_tok_s(h_curve, slots, t_comp, tau, t_memcpy))
+
+
+# --- Step-3.7 Mix B planning (plan v2 step 4; constants from the AMD records) --------------
+
+STEP37_RECORD_BYTES = 12_779_520
+STEP37_LAYERS = 42
+STEP37_TOPK = 8
+STEP37_T_QD1 = 1.99e-3          # familias-step-h3-spike.md: measured p50 of one record
+STEP37_NVME_BPS = 7.10e9        # familias-sk-f0.md
+STEP37_T_COPY_PER_LAYER = 0.044e-3
+STEP37_EXPERT_BPS = 75.2e9      # familias-step-h3-spike.md: untuned MoE 6-bit gather rate
+STEP37_T_DENSE = 80.3e-3        # familias-step-h3-spike.md: untuned resident GEMV floors
+STEP37_T_KV = 8.0e-3
+STEP37_SLOTS_PER_CHUNK = 84     # floor(2**30 / 12_779_520)
+
+
+@dataclass(frozen=True)
+class Step37Plan:
+    chunks: int
+    slots: int
+    fixed_bytes: int
+    pool_bytes: int
+    expected_peak: int
+    slack_bytes: int
+    h: Optional[float]
+    est_t_model_ms: Optional[float]
+    est_tok_s: Optional[float]
+
+
+def _step37_h_at(h_curve, slots):
+    pts = sorted((int(s), float(h)) for s, h in h_curve)
+    if not pts or slots < pts[0][0] or slots > pts[-1][0]:
+        return None
+    for (s0, h0), (s1, h1) in zip(pts, pts[1:]):
+        if s0 <= slots <= s1:
+            return h0 if s1 == s0 else h0 + (h1 - h0) * (slots - s0) / (s1 - s0)
+    return pts[-1][1]
+
+
+def step37_estimate_t_model(h_curve, slots):
+    """t_model = t_io + t_copy + t_expert + t_dense + t_kv with the measured untuned floors
+    (record familias-step-h3-spike.md, model documented in familias-step-h2-mix.md).
+    None outside the curve's slot range."""
+    if not h_curve:
+        return None
+    h = _step37_h_at(h_curve, slots)
+    if h is None:
+        return None
+    p = 1.0 - h ** STEP37_TOPK
+    m = STEP37_TOPK * (1.0 - h)
+    s_bytes = float(STEP37_RECORD_BYTES)
+    t_io = STEP37_LAYERS * (p * STEP37_T_QD1 + max(0.0, m - p) * s_bytes / STEP37_NVME_BPS)
+    t_copy = STEP37_LAYERS * p * STEP37_T_COPY_PER_LAYER
+    t_expert = STEP37_LAYERS * STEP37_TOPK * s_bytes / STEP37_EXPERT_BPS
+    return (t_io + t_copy + t_expert + STEP37_T_DENSE + STEP37_T_KV) * 1e3
+
+
+def plan_step37(spec, available_bytes, h_curve=None, window=None, residents_bytes=None,
+                runtime_bytes=None, margin_bytes=None):
+    """Whole 1 GiB chunks for the packed Mix B artifact under a fresh `MemAvailable`,
+    never touching the OS cushion.  Slots are always chunks x 84; the estimate stays
+    None outside the measured h-curve.  Pure and integer-only."""
+    from slotstream_spark.memory.ledger import SpecLedger
+    led = SpecLedger(spec, residents_bytes, window, runtime_bytes, margin_bytes)
+    fixed = led.fixed_bytes()
+    chunks = led.plan_chunks(available_bytes)
+    slots = chunks * STEP37_SLOTS_PER_CHUNK
+    pool = chunks * (1 << 30)
+    peak = led.expected_peak_bytes(chunks)
+    t_ms = step37_estimate_t_model(h_curve, slots)
+    return Step37Plan(chunks, slots, fixed, pool, peak, int(available_bytes) - peak,
+                      _step37_h_at(h_curve, slots) if h_curve else None,
+                      t_ms, (1e3 / t_ms) if t_ms else None)
