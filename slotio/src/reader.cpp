@@ -118,7 +118,7 @@ struct Reader::Batch {
   uint64_t bytes = 0;
   int err = 0;
   int64_t last_read = 0, last_copy = 0;
-  uint32_t jobs_at_done = 0;  // reader-wide jobs_ frozen when remaining hit 0
+  uint64_t jobs_at_done = 0;  // reader-wide jobs_ frozen when remaining hit 0
   std::vector<const File*> files;
 };
 
@@ -201,7 +201,10 @@ BatchId Reader::submit(const Job* jobs, size_t n) {
     }
   }
   batches_[id] = b;
-  if (n == 0) return id;
+  if (n == 0) {
+    b->jobs_at_done = jobs_;  // an empty batch completes at submit time
+    return id;
+  }
   for (size_t i = 0; i < n; ++i) q_[static_cast<int>(jobs[i].prio)].push_back(Item{jobs[i], b});
   cv_.notify_all();
   return id;
@@ -341,27 +344,22 @@ void Reader::run_job(int lane, const Item& it) {
     }
   }
   {
-    std::lock_guard<std::mutex> g(mu_);
-    if (!skip && err == 0) {
-      ++jobs_;
-      bytes_ += j.len;
-    }
-  }
-  std::lock_guard<std::mutex> l(b.m);
-  if (err != 0 && b.err == 0) b.err = err;
-  if (err == 0 && !skip) {
-    b.bytes += j.len;
-    b.last_read = std::max(b.last_read, t_read_end);
-    b.last_copy = std::max(b.last_copy, t_copy_end);
-  }
-    if (--b.remaining == 0) {
+    std::lock_guard<std::mutex> l(b.m);
+    if (err != 0 && b.err == 0) b.err = err;
+    if (err == 0 && !skip) {
+      b.bytes += j.len;
+      b.last_read = std::max(b.last_read, t_read_end);
+      b.last_copy = std::max(b.last_copy, t_copy_end);
       {
         // b.m -> mu_ is the only nesting order; no path holds mu_ and then waits on b.m
         std::lock_guard<std::mutex> g(mu_);
+        ++jobs_;
+        bytes_ += j.len;
         b.jobs_at_done = jobs_;
       }
-      b.cv.notify_all();
     }
+    if (--b.remaining == 0) b.cv.notify_all();
+  }
 }
 
 ReaderStats Reader::stats() const {

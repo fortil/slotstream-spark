@@ -84,7 +84,7 @@ struct BatchResult {
   bool ok = false;
   int err = 0;  // errno of the first failure (0 when ok)
   uint32_t jobs = 0;
-  uint32_t jobs_done_total = 0;  // reader-wide completed-job count frozen when this batch completed
+  uint64_t jobs_done_total = 0;  // reader-wide completed-job count frozen when this batch completed
   uint64_t bytes = 0;
   int64_t last_read_done_ns = 0;  // steady-clock stamps, for the copy tail
   int64_t last_copy_done_ns = 0;

@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 #include "doctest.h"
 #include "slotio/pool.hpp"
@@ -80,7 +82,12 @@ TEST_CASE("the VMM window maps real chunks, keeps addresses stable, and takes a 
   CHECK(p.chunks() == 2);
   std::memset(p.slot_host(7), 0x5a, 4096);
   uint8_t* s7 = p.slot_host(7);
+  uint8_t* s0 = p.slot_host(0);
   CHECK(p.slot_host(7)[123] == 0x5a);
+  CHECK(reinterpret_cast<uintptr_t>(s0) % (2ull << 20) == 0);  // the window honors the 2 MiB default
+  uint64_t dev7 = p.slot_dev(7);
+  CHECK(dev7 == reinterpret_cast<uint64_t>(s7));               // UMA: device pointer is the host VA
+  CHECK(p.slot_dev(0) == reinterpret_cast<uint64_t>(s0));
   p.resize_slots(1200);  // grows in place: the old chunk address never moves
   CHECK(p.chunks() == 4);
   CHECK(p.slot_host(7) == s7);
@@ -89,6 +96,14 @@ TEST_CASE("the VMM window maps real chunks, keeps addresses stable, and takes a 
   CHECK(p.chunks() == 2);
   CHECK(p.slot_host(7) == s7);
   CHECK(p.slot_host(7)[123] == 0x5a);
+  // allocation made in a hole left by a shrink: un-mapping must re-guard the window (never
+  // munmap it), so this foreign allocation cannot be silently overwritten by a later grow
+  std::vector<uint8_t> foreign(3 << 20, 0x77);
+  p.resize_slots(1200);
+  CHECK(p.chunks() == 4);
+  CHECK(p.slot_host(7) == s7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+  CHECK(std::all_of(foreign.begin(), foreign.end(), [](uint8_t b) { return b == 0x77; }));
 }
 
 TEST_CASE("CLOCK gives second chances and throws Exhausted when everything is pinned") {

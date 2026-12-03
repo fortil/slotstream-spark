@@ -1,7 +1,7 @@
 # familias-step-h12-slotio: H1.2 portable slotio allocator on the AMD target host (cu* shim, hip backend, VMM window over the real Mix B artifact)
 Date: 2026-12-03
 Model: real Step-3.7 Mix B artifact (`experts.bin`, 154,581,073,920 B, 12,096 records of 12,779,520 B; sha256 verified at pack time) for the gather smoke; synthetic fixtures for the ctest suite
-Backend: slotio hip backend (dlopen of the pip ROCm wheel library `libamdhip64.so.7`, torch 2.14.0a0+rocm7.15 image, HIP 7.15.0, isolated podman container on AMD gfx1151 UMA iGPU) and slotio cpu backend on the Linux host without any GPU toolkit; ctest suite plus `slotio/bench/gather_smoke.cpp`
+Backend: slotio hip backend (dlopen of the pip ROCm wheel library `libamdhip64.so.7`, torch 2.14.0a0+rocm7.15 image, HIP 7.15.0, isolated podman container on AMD gfx1151 UMA iGPU) and slotio cpu backend on the Linux host without any GPU toolkit; ctest suite plus `slotio/bench/gather_smoke.cpp` (the smoke links `libamdhip64.so.7` through hipcc; the slotio library itself dlopens it). The cuda backend is code-reviewed forwarding to the real driver but has no GPU validation in this record - the Spark migration (H4-era) owns that check.
 Captures: db/sources/runs/2026/12/20261203T134500-familias-step-h12-smoke/ (smoke log and first-hip-attempt suite log; earlier plumbing logs stay local in .tasky/precheck/20261203-h12-smoke/)
 Command: `ctest`/`slotio_tests` with `SLOTIO_BACKEND=cpu` on the host and `SLOTIO_BACKEND=hip SLOTIO_HIP_LIB=<wheel libamdhip64.so.7>` inside the container; `gather_smoke <experts.bin>` with `SLOTIO_BACKEND=hip`, pool of 10 chunks x 1 GiB, 84 records of 12,779,520 B per chunk (840 slots)
 
@@ -30,11 +30,11 @@ Two real defects surfaced and were fixed in this step:
 | Gate (plan) | Result |
 |---|---|
 | CPU/HIP build without CUDA in the core | PASS: host build needs no CUDA toolkit; the hip container build links only `libamdhip64.so.7` |
-| Two flips with zero errors | PASS: two whole-pool turnovers (840 fresh 12,779,520 B records each cycle), every sampled record byte-identical to the artifact |
+| Two flips with zero errors | PASS: a 840-slot warm-up fill then two complete turnovers (2,520 fresh 12,779,520 B records through 840 slots), sampled records byte-identical to the artifact, evicted map entries back at -1 |
 | 1,000 ensures with injected faults publish no partial records | PASS: 800 clean + 200 faulted-and-retried ensures (one-shot `ReadFault` every fifth call); each faulted call threw `IoError`, published nothing (unmapped ids stayed unmapped), and left the pins empty as the entry refresh leaves them; 320 records byte-verified along the way |
-| HIP gather at least 200 GB/s (proposed gate) | PASS: 8-expert group gather over `hipHostRegister(Mapped)` pool slots; gate+up shape (65.5 MB/call) avg 231.4 GB/s, best 236.9; full record (102.2 MB/call) avg 233.0 GB/s, best 241.2 |
-| CPU->GPU visibility | PASS: 256 host-written words in a published slot read back by a kernel with 0 mismatches |
+| HIP gather at least 200 GB/s (proposed gate) | PASS: 8-expert group gather over `hipHostRegister(Mapped)` pool slots, measured with sustained sweeps (5 sweeps per timed block, rotating groups, gigabytes of working set per block - short bursts never raise the iGPU clock and inflate the number); gate+up shape (68.2 MB/call) median 222.0 GB/s (min 221.0); full record (102.2 MB/call) median 212.3 GB/s (min 208.3) |
+| CPU->GPU visibility | PASS: two coherence flips (CPU writes A, GPU reads A, CPU writes B, GPU reads B) over 256 words each with a checked-words counter, 0 mismatches |
 
-The gather numbers sit just above the SK-A2 precedent (216.1 GB/s on a 1 GiB 4-bit pool with the same register mechanism), which is consistent: the mechanism is the same and the 6-bit records are read with the same uint4 loads.
+An earlier version of this record reported 231-241 GB/s with a burst measurement (3 warmup + 12 timed repetitions on the same 8 slots, best-of-16 gate). The independent review rejected that methodology and it was replaced by the sustained-sweep gate above; the honest number sits at the SK-A2 precedent (216.1 GB/s, same register mechanism). The first review also found four blockers, all fixed and re-verified before this gate run: the cuda backend was a stub (now full driver forwarding with the exact cuda.h ABI and `_v2` symbol resolution), `hipHostGetDevicePointer` was called through a two-argument function pointer (now the real three-argument signature), chunk unmap munmapped holes into the reserved window (now re-guards PROT_NONE), and the CMake `option()` made the baked backend a boolean (now a validated string cache entry feeding `SLOTIO_DEFAULT_BACKEND`).
 
-Verdict: PASS — H1.2 closes with the shim committed, the coverage gap closed, and every plan gate green on the real Mix B artifact. Next: H1.3 (AMD test suite, Containerfile, locks, `tuning_gfx1151.json`).
+Verdict: PASS — H1.2 closes on the AMD target with the corrected smoke and the review blockers fixed; the cuda forwarding is verified by code review only and stays a Spark-migration check. Next: H1.3 (AMD test suite, Containerfile, locks, `tuning_gfx1151.json`).

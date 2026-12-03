@@ -208,8 +208,12 @@ void Pool::resize_slots(int n) {
   const int need = (n + cfg_.slots_per_chunk - 1) / cfg_.slots_per_chunk;
   if (n >= slots_) {
     int64_t t0 = now_ns();
-    for (int c = chunks_; c < need; ++c) alloc_chunk(c);
-    chunks_ = std::max(chunks_, need);
+    // chunks_ advances per chunk so a mid-grow failure leaves every allocated chunk reachable
+    // by the destructor and by a retrying resize
+    for (int c = chunks_; c < need; ++c) {
+      alloc_chunk(c);
+      chunks_ = c + 1;
+    }
     for (int s = slots_; s < n; ++s) slot_ptr_[s] = slot_dev(s);
     slots_ = n;
     st_.alloc_ns += static_cast<uint64_t>(now_ns() - t0);
