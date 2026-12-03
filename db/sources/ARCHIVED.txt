@@ -74,3 +74,8 @@
 20261203T051000-familias-step-h2-bf16
 20261203T061000-familias-step-h2-mix-a
 20261203T063000-familias-step-h2-mix-b
+20261203T090000-familias-step-h3-spike-a
+20261203T093000-familias-step-h3-spike-b
+20261203T100000-familias-step-h3-spike-fix
+20261203T104500-familias-step-h3-s07-tools
+20261203T113000-familias-step-h3-s07b-diag
