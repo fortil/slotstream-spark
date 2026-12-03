@@ -1,0 +1,12 @@
+# Reproducible AMD runner (plan v2 step 3). The base is pinned by digest; the only added layer
+# installs the pytest pin from requirements-amd.lock with --no-deps, so torch/triton/HIP stay
+# exactly the base image's measured set (SK-A1/SK-A2). Build from the repo root:
+#   podman build -f tools/amd/Containerfile -t slotstream-amd:local .
+FROM docker.io/kyuz0/amd-strix-halo-comfyui@sha256:384aa1fecef6a841832e0d5552949977330308d8c25e212a94f5e8dfcc061cae
+
+COPY requirements-amd.lock /tmp/requirements-amd.lock
+RUN /opt/venv/bin/pip install --no-deps pytest==9.1.1 pluggy==1.6.0 iniconfig==2.3.1 \
+    && /opt/venv/bin/python -c "import torch, triton, pytest; print(torch.__version__, triton.__version__, pytest.__version__)"
+
+ENV PYTHONUNBUFFERED=1 SLOTSTREAM_TUNING_DEVICE=gfx1151
+WORKDIR /work

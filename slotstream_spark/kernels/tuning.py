@@ -4,18 +4,27 @@ config_for depends only on (n, k, bits, gs), never on the number of rows R: a di
 or tile order per R would change the fp32 summation order and break "3-row verify == 3 decodes".
 bits = 16 means the bf16 dense variant (gs ignored).
 
-Lookup order: the frozen table `tuning_gb10.json` (written by bench/tune_kernels.py, step 55),
-then OVERRIDES, then the formula. The table supersedes OVERRIDES for every shape it names.
+Per-device selection: the device key comes from SLOTSTREAM_TUNING_DEVICE (explicit, used by the
+AMD run wrapper and by tests), else from torch (a HIP runtime means the AMD table). The NVIDIA
+table `tuning_gb10.json` is only ever consulted on gb10: on AMD an unlisted shape falls through
+to the formula, never to a NVIDIA entry (no shape-coincidence cross-selection).
+
+Lookup order per device: the frozen table (gb10: bench/tune_kernels.py step 55; gfx1151: the
+SK-A2 wave64 sweep, record f0-sk-a2), then OVERRIDES, then the formula. The table supersedes
+OVERRIDES for every shape it names.
 """
 import json
+import os
 from pathlib import Path
 
 BLOCK_N = 16
 BLOCK_K = 256          # elements per tile; a multiple of gs 32 and 64
 TARGET_PROGRAMS = 192  # keep the GPU busy for skinny shapes (GB10 has 48 SMs)
 SMEM_LIMIT = 101_376   # bytes per block on sm_12x
+AMD_SMEM_LIMIT = 65_536  # HIP shared-memory ceiling on gfx1151 (QSA prefill overflowed at 65,792)
 
 TABLE_PATH = Path(__file__).with_name("tuning_gb10.json")
+AMD_TABLE_PATH = Path(__file__).with_name("tuning_gfx1151.json")
 
 # Explicit overrides, keyed by (n, k, bits, gs); fallback when the frozen table does not name the shape.
 # (2560, 2560, 4, 64): the step-23 tuned config (m0-gemv.md, capture 20261011T190550-m0-gemv, cold_graph_config of
@@ -50,7 +59,22 @@ def shape_key(n: int, k: int, bits: int, gs: int) -> str:
     return f"{n}x{k}x{bits}x{gs}"
 
 
-def _load_table(path: Path = TABLE_PATH) -> dict:
+def device_key() -> str:
+    """gb10 (default, NVIDIA) or gfx1151 (AMD/HIP). The env var wins so tests and the AMD run
+    wrapper can pin it; torch.version.hip decides when no override is given."""
+    env = os.environ.get("SLOTSTREAM_TUNING_DEVICE")
+    if env:
+        return env
+    try:
+        import torch
+        if getattr(torch.version, "hip", None) and torch.cuda.is_available():
+            return "gfx1151"
+    except Exception:
+        pass
+    return "gb10"
+
+
+def _load_table(path: Path) -> dict:
     if not path.exists():
         return {"shapes": {}, "moe": None, "gemm": {}}
     d = json.loads(path.read_text())
@@ -59,15 +83,25 @@ def _load_table(path: Path = TABLE_PATH) -> dict:
             "gemm": {k: dict(v["config"]) for k, v in d.get("gemm", {}).items()}}
 
 
-_TABLE = _load_table()
+_TABLES: dict[str, dict] = {}
+
+
+def _table() -> dict:
+    dev = device_key()
+    if dev not in _TABLES:
+        _TABLES[dev] = _load_table(AMD_TABLE_PATH if dev == "gfx1151" else TABLE_PATH)
+    return _TABLES[dev]
 
 
 def config_for(n: int, k: int, bits: int, gs: int) -> dict:
     key = shape_key(n, k, bits, gs)
-    if key in _TABLE["shapes"]:
-        return dict(_TABLE["shapes"][key])
+    table = _table()["shapes"]
+    if key in table:
+        return dict(table[key])
     okey = (n, k, bits, gs)
-    if okey in OVERRIDES:
+    # OVERRIDES is the step-23 NVIDIA config list: on AMD an unlisted shape falls to the formula,
+    # never to a NVIDIA override (no shape-coincidence cross-selection).
+    if device_key() == "gb10" and okey in OVERRIDES:
         return dict(OVERRIDES[okey])
     progs = -(-n // BLOCK_N)
     chunks = -(-k // BLOCK_K)
@@ -88,18 +122,19 @@ def formula_config(n: int, k: int) -> dict:
 def moe_config() -> dict:
     """MoE gate/up (bn, bk) and down (br, bkd) tiles; one table entry, independent of R.
     A table entry without `bkd` (the step-55 table) gets MOE_DEFAULT's bkd."""
-    c = dict(_TABLE["moe"] or MOE_DEFAULT)
+    c = dict(_table()["moe"] or MOE_DEFAULT)
     c.setdefault("bkd", MOE_DEFAULT["bkd"])
     return c
 
 
 def gemm_config_for(n: int, k: int, bits: int) -> dict:
-    """GEMM tile config for a weight shape. Table (a future tune_kernels.py --gemm section), then GEMM_OVERRIDES,
-    then GEMM_DEFAULT. A function of (n, k, bits) alone: never of the row count."""
+    """GEMM tile config for a weight shape. Table (a future tune_kernels.py --gemm section), then GEMM_OVERRIDES
+    (gb10 only: tuned on GB300/sm_120), then GEMM_DEFAULT. A function of (n, k, bits) alone: never of the row count."""
+    table = _table()["gemm"]
     key = f"{n}x{k}x{bits}"
-    if key in _TABLE["gemm"]:
-        return dict(_TABLE["gemm"][key])
+    if key in table:
+        return dict(table[key])
     okey = (n, k, bits)
-    if okey in GEMM_OVERRIDES:
+    if device_key() == "gb10" and okey in GEMM_OVERRIDES:
         return dict(GEMM_OVERRIDES[okey])
     return dict(GEMM_DEFAULT)
