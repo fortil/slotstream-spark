@@ -9,7 +9,11 @@ add_compile_options(-O2 -Wall -Wextra)
 
 find_package(Threads REQUIRED)
 
-option(SLOTIO_BACKEND "gpualloc backend baked as the default (cpu | cuda | hip)" "cpu")
+set(SLOTIO_BACKEND "cpu" CACHE STRING "gpualloc backend baked as the default (cpu | cuda | hip)")
+set_property(CACHE SLOTIO_BACKEND PROPERTY STRINGS cpu cuda hip)
+if(NOT SLOTIO_BACKEND MATCHES "^(cpu|cuda|hip)$")
+  message(FATAL_ERROR "SLOTIO_BACKEND must be cpu, cuda or hip (got '${SLOTIO_BACKEND}')")
+endif()
 option(SLOTIO_PYTHON "build the nanobind module (needs Python + nanobind)" ON)
 
 if(SLOTIO_PYTHON)
