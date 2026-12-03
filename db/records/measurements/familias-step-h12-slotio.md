@@ -29,9 +29,9 @@ Two real defects surfaced and were fixed in this step:
 
 | Gate (plan) | Result |
 |---|---|
-| CPU/HIP build without CUDA in the core | PASS: host build needs no CUDA toolkit; the hip container build links only `libamdhip64.so.7` |
+| CPU/HIP build without CUDA in the core | PASS: host build needs no CUDA toolkit; the slotio library dlopens `libamdhip64.so.7` at runtime (only `gather_smoke` links it, through hipcc) |
 | Two flips with zero errors | PASS: a 840-slot warm-up fill then two complete turnovers (2,520 fresh 12,779,520 B records through 840 slots), sampled records byte-identical to the artifact, evicted map entries back at -1 |
-| 1,000 ensures with injected faults publish no partial records | PASS: 800 clean + 200 faulted-and-retried ensures (one-shot `ReadFault` every fifth call); each faulted call threw `IoError`, published nothing (unmapped ids stayed unmapped), and left the pins empty as the entry refresh leaves them; 320 records byte-verified along the way |
+| 1,000 ensures with injected faults publish no partial records | PASS: 800 clean + 200 faulted-and-retried ensures (one-shot `ReadFault` every fifth call, fault depth rotating through the batch); each faulted call threw `IoError`, published nothing (unmapped ids stayed unmapped); on alternating faults the previous generation's pins were held live through the fault and restored bit-identical (count and generations), on the rest the entry refresh had already retired them so the pins were empty; a dedicated mixed batch proved four resident hits untouched plus four fresh ids unpublished; 320 records byte-verified along the way |
 | HIP gather at least 200 GB/s (proposed gate) | PASS: 8-expert group gather over `hipHostRegister(Mapped)` pool slots, measured with sustained sweeps (5 sweeps per timed block, rotating groups, gigabytes of working set per block - short bursts never raise the iGPU clock and inflate the number); gate+up shape (68.2 MB/call) median 222.0 GB/s (min 221.0); full record (102.2 MB/call) median 212.3 GB/s (min 208.3) |
 | CPU->GPU visibility | PASS: two coherence flips (CPU writes A, GPU reads A, CPU writes B, GPU reads B) over 256 words each with a checked-words counter, 0 mismatches |
 

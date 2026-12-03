@@ -59,15 +59,22 @@ def shape_key(n: int, k: int, bits: int, gs: int) -> str:
     return f"{n}x{k}x{bits}x{gs}"
 
 
+KNOWN_DEVICES = ("gb10", "gfx1151")
+
+
 def device_key() -> str:
     """gb10 (default, NVIDIA) or gfx1151 (AMD/HIP). The env var wins so tests and the AMD run
-    wrapper can pin it; torch.version.hip decides when no override is given."""
+    wrapper can pin it; a HIP runtime decides when no override is given - even if the GPU is
+    momentarily unavailable, because falling back to the NVIDIA table on an AMD host would hide
+    a wrong-table serving run. Unknown env values raise instead of silently meaning gb10."""
     env = os.environ.get("SLOTSTREAM_TUNING_DEVICE")
     if env:
+        if env not in KNOWN_DEVICES:
+            raise ValueError(f"SLOTSTREAM_TUNING_DEVICE '{env}' is not one of {KNOWN_DEVICES}")
         return env
     try:
         import torch
-        if getattr(torch.version, "hip", None) and torch.cuda.is_available():
+        if getattr(torch.version, "hip", None):
             return "gfx1151"
     except Exception:
         pass
@@ -89,7 +96,14 @@ _TABLES: dict[str, dict] = {}
 def _table() -> dict:
     dev = device_key()
     if dev not in _TABLES:
-        _TABLES[dev] = _load_table(AMD_TABLE_PATH if dev == "gfx1151" else TABLE_PATH)
+        # explicit dispatch, fail-closed: an unknown device never means the NVIDIA table
+        if dev == "gfx1151":
+            path = AMD_TABLE_PATH
+        elif dev == "gb10":
+            path = TABLE_PATH
+        else:
+            raise ValueError(f"no tuning table for device '{dev}'")
+        _TABLES[dev] = _load_table(path)
     return _TABLES[dev]
 
 

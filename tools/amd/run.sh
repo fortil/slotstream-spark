@@ -4,11 +4,11 @@
 #   tools/amd/run.sh status                  # health probe (the LLM-gate HEALTH command)
 #   tools/amd/run.sh <image> CMD [ARGS...]   # probe, apply knobs, run, restore, probe
 #
-# Knobs applied for the duration of the run and always restored on exit:
-#   --cpus=4, CPU boost off, per-cpu scaling_max_freq ceiling 3000 MHz (needs sudo -n;
-#   without it the heavy run refuses unless RUN_ALLOW_UNSAFE=1).
-# The container gets oom_score_adj 1000, /dev/kfd + /dev/dri, keep-groups, SELinux label
-# disabled, a tmpfs /cache as HOME and a persistent Triton cache bind under it.
+# Thermal knobs are fail-closed: the exit trap is installed before any knob is touched, every
+# read/restore happens before its write, any failure to APPLY aborts before the container
+# starts, and any failure to RESTORE changes the exit code and keeps the per-run save directory
+# for manual recovery. Boost's original value is saved and restored, not blindly rewritten to 1.
+# Every run gets its own state directory, so concurrent runs never clobber each other's saves.
 set -euo pipefail
 
 IMAGE="${SLOTSTREAM_AMD_IMAGE:-slotstream-amd:local}"
@@ -35,27 +35,48 @@ probe() {  # one-line health snapshot; never fails the run by itself
   echo "health: mem_avail_mib=${mem} cpu_c=${cpu:-?} gpu_c=${gpu:-?} gtt_used_mib=${gtt:-?} load1=${load}"
 }
 
-apply_knobs() {
+apply_knobs() {  # fails (non-zero) if ANY save or write fails, before the container starts
   sudo -n /bin/sh -c '
-    echo 0 > /sys/devices/system/cpu/cpufreq/boost || true
+    set -e
+    d="$1"; ceil="$2"
+    cat /sys/devices/system/cpu/cpufreq/boost > "$d/boost"
+    echo 0 > /sys/devices/system/cpu/cpufreq/boost
     for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
-      cat "$f" > /tmp/amd-run-freq-$(basename $(dirname $(dirname "$f"))).save 2>/dev/null || true
-      echo '"$CPU_CEILING_KHZ"' > "$f" 2>/dev/null || true
+      cpu=$(basename "$(dirname "$(dirname "$f")")")
+      cat "$f" > "$d/freq-$cpu.save"
+      echo "$ceil" > "$f"
     done
-  '
+  ' apply "$SAVE_DIR" "$CPU_CEILING_KHZ"
 }
 
-restore_knobs() {
+restore_knobs() {  # tries everything; non-zero if any piece of state remains unrestored
   sudo -n /bin/sh -c '
-    for s in /tmp/amd-run-freq-*.save; do
+    bad=0
+    d="$1"
+    if [ -f "$d/boost" ]; then
+      cat "$d/boost" > /sys/devices/system/cpu/cpufreq/boost || bad=1
+    fi
+    for s in "$d"/freq-*.save; do
       [ -e "$s" ] || continue
-      cpu=${s#/tmp/amd-run-freq-}
-      cpu=${cpu%.save}
-      # keep the save file until the value is actually written back
-      cat "$s" > /sys/devices/system/cpu/$cpu/cpufreq/scaling_max_freq && rm -f "$s"
+      cpu=${s##"$d"/freq-}; cpu=${cpu%.save}
+      cat "$s" > "/sys/devices/system/cpu/$cpu/cpufreq/scaling_max_freq" || bad=1
     done
-    echo 1 > /sys/devices/system/cpu/cpufreq/boost || true
-  ' || true
+    [ "$bad" = 0 ] || exit 9
+  ' restore "$SAVE_DIR"
+}
+
+on_exit() {
+  local orig=$?
+  if [ "${KNOBS_APPLIED:-0}" != "1" ]; then
+    exit "$orig"
+  fi
+  if restore_knobs; then
+    rm -rf "$SAVE_DIR"
+    exit "$orig"
+  fi
+  echo "run.sh: host thermal state NOT fully restored; saves kept in $SAVE_DIR for manual recovery" >&2
+  [ "$orig" -eq 0 ] && exit 8
+  exit "$orig"
 }
 
 if [ "${1:-}" = "status" ]; then
@@ -75,8 +96,11 @@ if ! command -v sudo > /dev/null || ! sudo -n true 2> /dev/null; then
     exit 3
   fi
 else
-  apply_knobs
-  trap restore_knobs EXIT
+  SAVE_DIR=$(mktemp -d /tmp/amd-run-state-XXXXXX)
+  KNOBS_APPLIED=0
+  trap on_exit EXIT
+  apply_knobs  # any failure aborts here, with the trap restoring whatever got applied
+  KNOBS_APPLIED=1
 fi
 
 mkdir -p "$TRITON_CACHE_HOST"

@@ -131,11 +131,12 @@ def moe_decode(x, expert_ids, weights, layer: int, map_t, slot_ptr_t, h_buf, o_b
     if c["bk"] % 64 or c["bkd"] % 64:
         raise ValueError("bk and bkd must be multiples of 64")
     n = r * TOPK
+    gate_up_kwargs = {} if "num_stages" not in c else {"num_stages": c["num_stages"]}
     hd = _gate_up[(INTER // c["bn"], n)](x, expert_ids, map_t, slot_ptr_t, h_buf, layer,
                                     O_GW=O_GATE_W, O_GS=O_GATE_S, O_GB=O_GATE_B,
                                     O_UW=O_UP_W, O_US=O_UP_S, O_UB=O_UP_B,
                                     HIDDEN=HID, INT=INTER, TK=TOPK, BN=c["bn"], BK=c["bk"], KITER=-(-HID // c["bk"]),
-                                    num_warps=c["num_warps"])
+                                    num_warps=c["num_warps"], **gate_up_kwargs)
     _note("moe_gate_up", hd)
     hd = _down[(HID // c["br"], n)](h_buf, expert_ids, weights, map_t, slot_ptr_t, o_buf, layer,
                                O_DW=O_DOWN_W, O_DS=O_DOWN_S, O_DB=O_DOWN_B,

@@ -271,8 +271,10 @@ int main(int argc, char** argv) {
   std::vector<int32_t> rest(kSlots - kExperts * 2);
   for (size_t i = 0; i < rest.size(); ++i) rest[i] = static_cast<int32_t>(i);
   uint64_t gen = 1;
+  std::vector<int> slot_writes(kSlots, 0);  // how many records each slot has received
   auto call = [&](int layer, const std::vector<int32_t>& ids, bool verify) {
     auto s = ensure_and_check(en, pool, verifier, layer, ids, gen++, verify);
+    for (int32_t sl : s) slot_writes[static_cast<size_t>(sl)]++;
     progress = gen;  // the bytes are already verified: retire this call's pins before the next call
     return s;
   };
@@ -295,12 +297,18 @@ int main(int argc, char** argv) {
   call(6, all, true);
   call(7, all, true);
   call(8, ids_of({8, 0, 240}), true);
-  for (auto [l, e] : std::vector<std::pair<int, int>>{{3, 10}, {4, 250}, {5, 5}}) {
-    if (pool.map_host()[l * kExperts + e] != -1) {
-      die("evicted entry layer " + std::to_string(l) + " expert " + std::to_string(e) + " not unmapped");
-    }
+  int still_mapped = 0;
+  for (int L : {0, 1, 2, 3, 4}) {  // warm-up AND turnover-A records must all be gone now
+    for (int e = 0; e < kExperts; ++e) still_mapped += pool.map_host()[L * kExperts + e] >= 0;
   }
-  printf("flips: warm-up + two complete turnovers (2,520 records), byte-exact, evictions unmapped\n");
+  for (int e = 0; e < 264; ++e) still_mapped += pool.map_host()[5 * kExperts + e] >= 0;
+  if (still_mapped != 0) die(std::to_string(still_mapped) + " records were never evicted");
+  for (size_t s = 0; s < slot_writes.size(); ++s) {
+    if (slot_writes[s] < 3) die("slot " + std::to_string(s) + " written only " +
+                                std::to_string(slot_writes[s]) + " times across warm-up + two turnovers");
+  }
+  printf("flips: warm-up + two complete turnovers (2,520 records), byte-exact, "
+         "every slot written >= 3 times, all turnovers-A records evicted\n");
 
   // ---- 2) 1,000 ensures with a one-shot injected fault every fifth call.
   // Each (layer, window) pair is visited at most once, so a faulted call always has misses and
@@ -308,11 +316,37 @@ int main(int argc, char** argv) {
   // records already landed in victim slots), flt->fired() is checked, and on odd-fault
   // iterations the previous generation's pins are kept alive to prove a fault restores them.
   int fault_ok = 0, plain_ok = 0, verified_records = 0;
-  auto map_snapshot = [&](const std::vector<int32_t>& ids, int layer) {
+  auto map_snapshot = [](const Pool& pool, const std::vector<int32_t>& ids, int layer) {
     std::vector<int32_t> s(ids.size());
     for (size_t i = 0; i < ids.size(); ++i) s[i] = pool.map_host()[layer * kExperts + ids[i]];
     return s;
   };
+  // dedicated mixed hit+miss fault: four resident records (hits, pinned by the ensure) must
+  // come through an injected fault untouched while the four fresh ids stay unpublished
+  {
+    int L = 12;
+    std::vector<int32_t> hot = {0, 1, 2, 3};
+    call(L, hot, true);
+    auto hot_before = map_snapshot(pool, hot, L);
+    std::vector<int32_t> batch = hot;
+    for (int k = 0; k < 4; ++k) batch.push_back(static_cast<int32_t>(100 + k));
+    auto flt = std::make_shared<ReadFault>(3);  // mid-batch
+    reader.set_fault(flt);
+    bool threw = false;
+    try {
+      en.ensure(L, batch.data(), batch.size(), gen);
+    } catch (const IoError&) {
+      threw = true;
+    }
+    ++gen;
+    if (!threw || !flt->fired()) die("mixed-batch fault did not fire");
+    if (map_snapshot(pool, hot, L) != hot_before) die("mixed-batch fault disturbed resident hits");
+    for (int k = 0; k < 4; ++k)
+      if (pool.map_host()[L * kExperts + 100 + k] != -1) die("mixed-batch fault published a fresh id");
+    ensure_and_check(en, pool, verifier, L, batch, gen++, false);
+    progress = gen;
+    printf("mixed fault: 4 resident hits untouched, 4 fresh ids unpublished, retry ok\n");
+  }
   bool live_pins = false;
   for (int it = 0; it < kFaultIters; ++it) {
     int layer = 10 + (it % (kLayers - 10));
@@ -324,7 +358,7 @@ int main(int argc, char** argv) {
       // live_pins: the iteration before this one skipped the progress advance, so its pins are
       // still alive here and a fault must restore them exactly
       Pins::Snapshot pins_before = en.pins().snapshot();
-      auto map_before = map_snapshot(ids, layer);
+      auto map_before = map_snapshot(pool, ids, layer);
       auto flt = std::make_shared<ReadFault>(it % kBatch);  // depth varies: sometimes mid-batch
       reader.set_fault(flt);
       bool threw = false;
@@ -342,7 +376,7 @@ int main(int argc, char** argv) {
       } else if (pins_after.count != 0) {
         die("pins not empty after faulted ensure at iter " + std::to_string(it));
       }
-      if (map_snapshot(ids, layer) != map_before)
+      if (map_snapshot(pool, ids, layer) != map_before)
         die("faulted ensure published ids at iter " + std::to_string(it));
       // the batch is one-shot: retry the same ids, partly as hits now, and verify bytes
       std::vector<int32_t> mixed(ids.begin(), ids.begin() + kBatch / 2);
@@ -431,7 +465,7 @@ int main(int argc, char** argv) {
     }
     GatherSample gate = gather_rate(groups, kGateUp, 8, 5, pool, group_slots);
     GatherSample full = gather_rate(groups, kRec, 8, 5, pool, group_slots);
-    printf("gather: gate+up 68.2 MB/call median-across-groups %.1f GB/s (min %.1f, max %.1f); "
+    printf("gather: gate+up 68.2 MB/call median-of-blocks %.1f GB/s (min %.1f, max %.1f); "
            "full 102.2 MB/call median %.1f GB/s (min %.1f, max %.1f)\n",
            gate.median_gbs, gate.min_gbs, gate.max_gbs, full.median_gbs, full.min_gbs, full.max_gbs);
     if (!gate.xor_ok || !full.xor_ok) die("gather XOR verification failed");

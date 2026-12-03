@@ -131,6 +131,27 @@ TEST_CASE("Demand submitted after 100 Sweep jobs finishes first") {
   CHECK(std::memcmp(d.data(), tf.bytes.data() + 5 * kRec, kRec) == 0);
 }
 
+TEST_CASE("jobs_done_total is frozen at completion even when the tail job skips") {
+  // the fault fires on the second job: the third skips, so the last success came earlier -
+  // the snapshot must still be taken when remaining hits zero, not at the last success
+  TmpFile tf("t_reader_tailcnt.bin");
+  File f = File::open_direct(tf.path);
+  Reader::Config c;
+  c.lanes = 1;
+  c.total_cap = 1;
+  Reader r(c);
+  auto flt = std::make_shared<ReadFault>(1);
+  r.set_fault(flt);
+  std::vector<uint8_t> out(3 * kRec);
+  std::vector<Job> jobs;
+  for (int i = 0; i < 3; ++i) jobs.push_back({&f, uint64_t(i) * kRec, kRec, out.data() + size_t(i) * kRec, Priority::Demand});
+  BatchResult res = r.join(r.submit(jobs.data(), jobs.size()));
+  CHECK_FALSE(res.ok);
+  CHECK(res.err == EIO);
+  CHECK(res.jobs_done_total == 1);  // only the first job succeeded
+  CHECK(res.bytes == 0);            // never partial
+}
+
 TEST_CASE("a fault after 37 jobs fails the join, fires once, the next batch succeeds") {
   TmpFile tf("t_reader_fault.bin");
   File f = File::open_direct(tf.path);

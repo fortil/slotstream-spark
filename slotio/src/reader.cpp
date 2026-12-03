@@ -355,10 +355,17 @@ void Reader::run_job(int lane, const Item& it) {
         std::lock_guard<std::mutex> g(mu_);
         ++jobs_;
         bytes_ += j.len;
-        b.jobs_at_done = jobs_;
       }
     }
-    if (--b.remaining == 0) b.cv.notify_all();
+    if (--b.remaining == 0) {
+      {
+        // frozen at completion, not at the last success: a failed or skipped tail job must not
+        // leave a stale snapshot
+        std::lock_guard<std::mutex> g(mu_);
+        b.jobs_at_done = jobs_;
+      }
+      b.cv.notify_all();
+    }
   }
 }
 

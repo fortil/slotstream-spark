@@ -85,8 +85,6 @@ RealOps g_real;
 HipOps g_hip;
 WindowOps g_win;
 sio::gpualloc::Backend g_backend = sio::gpualloc::Backend::Cpu;
-sio::gpualloc::Backend g_requested = sio::gpualloc::Backend::Cpu;
-const char* g_hip_lib = nullptr;
 bool g_real_mode = false;
 bool g_ready = false;
 std::once_flag g_once;
@@ -291,15 +289,15 @@ void setup_hip(const char* hip_lib) {
   g_real_mode = false;
 }
 
-void setup_from_env() {
+void setup_from_env(sio::gpualloc::Backend requested, const char* hip_lib) {
   std::string be;
   const char* env = std::getenv("SLOTIO_BACKEND");
   if (env) be = env;
-  else if (g_requested != sio::gpualloc::Backend::Cpu)
-    be = g_requested == sio::gpualloc::Backend::Cuda ? "cuda" : "hip";
+  else if (requested != sio::gpualloc::Backend::Cpu)
+    be = requested == sio::gpualloc::Backend::Cuda ? "cuda" : "hip";
   else be = SLOTIO_DEFAULT_BACKEND;
   if (be == "cuda") setup_real();
-  else if (be == "hip") setup_hip(g_hip_lib);
+  else if (be == "hip") setup_hip(hip_lib);
   else if (be == "cpu") setup_cpu();
   else throw std::runtime_error("gpualloc: unknown SLOTIO_BACKEND '" + be + "' (cpu|cuda|hip)");
   g_ready = true;
@@ -311,72 +309,70 @@ const RealOps& real() { return g_real; }
 }  // namespace
 
 void sio::gpualloc::init(Backend backend, const char* hip_lib) {
-  // recorded before call_once: the first caller's request wins, an explicit SLOTIO_BACKEND env
-  // still overrides both
-  g_requested = backend;
-  if (hip_lib) g_hip_lib = hip_lib;
-  std::call_once(g_once, [] { setup_from_env(); });
+  // the arguments are captured by the once-lambda of the winning call: no shared state is
+  // written before call_once, and an explicit SLOTIO_BACKEND env still overrides the request
+  std::call_once(g_once, [backend, hip_lib] { setup_from_env(backend, hip_lib); });
 }
 
 sio::gpualloc::Backend sio::gpualloc::backend() {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_backend;
 }
 
 CUresult cuInit(unsigned flags) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().init(flags) : CUDA_SUCCESS;  // hip/cpu initialized at setup
 }
 CUresult cuDeviceGet(CUdevice* dev, int ordinal) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().device_get(dev, ordinal);
   *dev = ordinal;
   return CUDA_SUCCESS;
 }
 CUresult cuDevicePrimaryCtxRetain(CUcontext* ctx, CUdevice dev) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().ctx_retain(ctx, dev);
   static int marker = 0;
   *ctx = &marker;
   return CUDA_SUCCESS;
 }
 CUresult cuDevicePrimaryCtxRelease(CUdevice dev) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().ctx_release(dev) : CUDA_SUCCESS;
 }
 CUresult cuCtxSetCurrent(CUcontext ctx) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().ctx_set_current(ctx) : CUDA_SUCCESS;
 }
 CUresult cuMemHostAlloc(void** ptr, size_t bytes, unsigned flags) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().host_alloc(ptr, bytes, flags) : win().host_alloc(ptr, bytes, flags);
 }
 CUresult cuMemFreeHost(void* ptr) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().host_free(ptr) : win().host_free(ptr);
 }
 CUresult cuMemHostGetDevicePointer(CUdeviceptr* dev, void* host, unsigned flags) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().host_dev(dev, host, flags) : win().host_dev(dev, host, flags);
 }
 CUresult cuMemGetAllocationGranularity(size_t* gran, const CUmemAllocationProp* prop, unsigned option) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().gran(gran, prop, option) : gran_2m(gran, prop, option);
 }
 CUresult cuMemAddressReserve(CUdeviceptr* va, size_t bytes, size_t align, CUdeviceptr base, unsigned flags) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().va_reserve(va, bytes, align, base, flags)
                      : win().va_reserve(va, bytes, align, base, flags);
 }
 CUresult cuMemAddressFree(CUdeviceptr va, size_t bytes) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().va_free(va, bytes) : win().va_free(va, bytes);
 }
 // VMM chunk create/map/access: window mode lands the chunk in the reserved window; real mode
 // forwards every step to the driver so host-NUMA memory behaves exactly as on the Spark.
 CUresult cuMemCreate(CUmemGenericAllocationHandle* h, size_t bytes, const CUmemAllocationProp* prop, unsigned f) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().mem_create(h, bytes, prop, f);
   static unsigned long long seq = 0;
   *h = ++seq;
@@ -386,7 +382,7 @@ CUresult cuMemCreate(CUmemGenericAllocationHandle* h, size_t bytes, const CUmemA
   return CUDA_SUCCESS;
 }
 CUresult cuMemMap(CUdeviceptr va, size_t bytes, size_t off, CUmemGenericAllocationHandle h, unsigned f) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().mem_map(va, bytes, off, h, f);
   (void)h;
   (void)off;
@@ -394,7 +390,7 @@ CUresult cuMemMap(CUdeviceptr va, size_t bytes, size_t off, CUmemGenericAllocati
   return win().map_chunk(va, bytes);
 }
 CUresult cuMemSetAccess(CUdeviceptr va, size_t bytes, const CUmemAccessDesc* d, size_t n) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().mem_set_access(va, bytes, d, n);
   (void)d;
   (void)n;
@@ -403,16 +399,16 @@ CUresult cuMemSetAccess(CUdeviceptr va, size_t bytes, const CUmemAccessDesc* d, 
   return CUDA_SUCCESS;
 }
 CUresult cuMemUnmap(CUdeviceptr va, size_t bytes) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().mem_unmap(va, bytes);
   return win().unmap_chunk(va, bytes);
 }
 CUresult cuMemRelease(CUmemGenericAllocationHandle h) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().mem_release(h) : CUDA_SUCCESS;
 }
 CUresult cuGetErrorString(CUresult r, const char** msg) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   if (g_real_mode) return real().error_string(r, msg);
   if (g_backend == sio::gpualloc::Backend::Hip) {
     *msg = g_hip.error_string(r);
@@ -422,10 +418,10 @@ CUresult cuGetErrorString(CUresult r, const char** msg) {
   return CUDA_SUCCESS;
 }
 CUresult cuStreamWriteValue32(CUstream s, CUdeviceptr a, std::uint32_t v, unsigned f) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().stream_write(s, a, v, f) : win().stream_write(s, a, v, f);
 }
 CUresult cuStreamWaitValue32(CUstream s, CUdeviceptr a, std::uint32_t v, unsigned f) {
-  std::call_once(g_once, [] { setup_from_env(); });
+  std::call_once(g_once, [] { setup_from_env(sio::gpualloc::Backend::Cpu, nullptr); });
   return g_real_mode ? real().stream_wait(s, a, v, f) : win().stream_wait(s, a, v, f);
 }

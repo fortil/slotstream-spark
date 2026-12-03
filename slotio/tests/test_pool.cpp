@@ -1,5 +1,7 @@
 #include <algorithm>
+#include <cerrno>
 #include <cstring>
+#include <sys/mman.h>
 #include <vector>
 
 #include "doctest.h"
@@ -96,14 +98,23 @@ TEST_CASE("the VMM window maps real chunks, keeps addresses stable, and takes a 
   CHECK(p.chunks() == 2);
   CHECK(p.slot_host(7) == s7);
   CHECK(p.slot_host(7)[123] == 0x5a);
-  // allocation made in a hole left by a shrink: un-mapping must re-guard the window (never
-  // munmap it), so this foreign allocation cannot be silently overwritten by a later grow
-  std::vector<uint8_t> foreign(3 << 20, 0x77);
+  // deterministic probe of the shrink hole: chunk 2 (base s0 + 2 * 2 MiB) was released, and
+  // un-mapping must have re-guarded it PROT_NONE inside the window, so a MAP_FIXED_NOREPLACE
+  // mapping at that exact address must fail with EEXIST. With the old munmap bug the mapping
+  // would land in the hole and a later grow would silently overwrite it.
+  uint8_t* hole = s0 + 2 * (2ull << 20);
+  void* probe = mmap(hole, 2 << 20, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+  if (probe != MAP_FAILED) {
+    FAIL("shrink left a real hole in the VMM window: MAP_FIXED_NOREPLACE landed at the freed chunk");
+    munmap(probe, 2 << 20);
+  } else {
+    REQUIRE(errno == EEXIST);
+  }
   p.resize_slots(1200);
   CHECK(p.chunks() == 4);
   CHECK(p.slot_host(7) == s7);
   CHECK(p.slot_host(7)[123] == 0x5a);
-  CHECK(std::all_of(foreign.begin(), foreign.end(), [](uint8_t b) { return b == 0x77; }));
 }
 
 TEST_CASE("CLOCK gives second chances and throws Exhausted when everything is pinned") {

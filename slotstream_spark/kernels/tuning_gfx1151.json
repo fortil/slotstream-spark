@@ -5,39 +5,76 @@
  "notes": "Selection is per device: tuning.py consults this table only on gfx1151, and an unlisted shape falls to the formula, never to a NVIDIA entry. The MoE entry covers gate/up (bn, bk); the down projection keeps the default br/bkd until a dedicated sweep (H3).",
  "shapes": {
   "2560x2560x4x64": {
-   "config": {"block_n": 16, "block_k": 512, "split_k": 1, "num_warps": 4, "num_stages": 1},
+   "config": {
+    "block_n": 16,
+    "block_k": 512,
+    "split_k": 1,
+    "num_warps": 4,
+    "num_stages": 1
+   },
    "gbs_cold_graph": 166.16,
-   "fraction_of_device_peak": 0.680,
+   "fraction_of_device_peak": 0.68,
    "rel_l2_vs_fp64": 7.03e-08
   },
   "1280x4096x4x64": {
-   "config": {"block_n": 8, "block_k": 512, "split_k": 1, "num_warps": 2, "num_stages": 1},
+   "config": {
+    "block_n": 8,
+    "block_k": 512,
+    "split_k": 1,
+    "num_warps": 2,
+    "num_stages": 1
+   },
    "gbs_cold_graph": 79.46,
    "fraction_of_device_peak": 0.325,
    "rel_l2_vs_fp64": 7.14e-08
   },
   "4096x4096x4x64": {
-   "config": {"block_n": 4, "block_k": 1024, "split_k": 1, "num_warps": 4, "num_stages": 1},
+   "config": {
+    "block_n": 4,
+    "block_k": 1024,
+    "split_k": 1,
+    "num_warps": 4,
+    "num_stages": 1
+   },
    "gbs_cold_graph": 114.16,
    "fraction_of_device_peak": 0.467,
    "rel_l2_vs_fp64": 6.91e-08
   },
   "10240x4096x4x64": {
-   "config": {"block_n": 4, "block_k": 1024, "split_k": 1, "num_warps": 4, "num_stages": 1},
-   "gbs_cold_graph": 149.30,
+   "config": {
+    "block_n": 4,
+    "block_k": 1024,
+    "split_k": 1,
+    "num_warps": 4,
+    "num_stages": 1
+   },
+   "gbs_cold_graph": 149.3,
    "fraction_of_device_peak": 0.611,
    "rel_l2_vs_fp64": 7.54e-08
   },
   "128000x4096x4x64": {
-   "config": {"block_n": 4, "block_k": 256, "split_k": 1, "num_warps": 2, "num_stages": 1},
+   "config": {
+    "block_n": 4,
+    "block_k": 256,
+    "split_k": 1,
+    "num_warps": 2,
+    "num_stages": 1
+   },
    "gbs_cold_graph": 195.92,
    "fraction_of_device_peak": 0.801,
-   "rel_l2_vs_fp64": 9.40e-08
+   "rel_l2_vs_fp64": 9.4e-08
   }
  },
  "moe": {
-  "config": {"bn": 8, "br": 32, "bk": 1024, "bkd": 128, "num_warps": 4},
-  "gbs_cold_graph": 176.20,
+  "config": {
+   "bn": 8,
+   "br": 32,
+   "bk": 1024,
+   "bkd": 128,
+   "num_warps": 4,
+   "num_stages": 1
+  },
+  "gbs_cold_graph": 176.2,
   "fraction_of_device_peak": 0.721,
   "source_note": "gate+up top-8 over a zero-copy 128-slot pool, cfg bn=8 bk=1024 w=4 s=1 (num_stages=1 is the kernel default); br/bkd are the untuned defaults"
  },

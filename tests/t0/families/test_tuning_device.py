@@ -40,7 +40,8 @@ def test_amd_env_pins_the_gfx1151_table(monkeypatch):
                                                     "num_warps": 4, "num_stages": 1}
     assert tuning.config_for(2560, 2560, 4, 64) == {"block_n": 16, "block_k": 512, "split_k": 1,
                                                     "num_warps": 4, "num_stages": 1}
-    assert tuning.moe_config() == {"bn": 8, "br": 32, "bk": 1024, "bkd": 128, "num_warps": 4}
+    assert tuning.moe_config() == {"bn": 8, "br": 32, "bk": 1024, "bkd": 128, "num_warps": 4,
+                                   "num_stages": 1}
 
 
 def test_nvidia_shape_never_leaks_into_amd_selection(monkeypatch):
@@ -69,6 +70,35 @@ def test_amd_table_is_self_consistent():
                        ("4096x4096x4x64", 114.16), ("10240x4096x4x64", 149.30),
                        ("128000x4096x4x64", 195.92)]:
         assert abs(d["shapes"][shape]["gbs_cold_graph"] - gbs) < 0.01, shape
+
+
+def test_unknown_device_or_typo_is_fail_closed():
+    import os
+    import sys
+    import types
+
+    os.environ["SLOTSTREAM_TUNING_DEVICE"] = "gfx1150"  # a typo, not a device we have a table for
+    tuning._TABLES.clear()
+    try:
+        with pytest.raises(ValueError):
+            tuning._table()
+    finally:
+        os.environ.pop("SLOTSTREAM_TUNING_DEVICE")
+        tuning._TABLES.clear()
+
+    # a HIP runtime with the GPU momentarily busy must still pick the AMD table, never gb10
+    real_torch = sys.modules.get("torch")
+    sys.modules["torch"] = types.SimpleNamespace(version=types.SimpleNamespace(hip="7.15"))
+    tuning._TABLES.clear()
+    try:
+        assert tuning.device_key() == "gfx1151", "a HIP runtime must never fall to the NVIDIA table"
+        assert tuning.config_for(4096, 4096, 4, 64)["block_k"] == 1024
+    finally:
+        if real_torch is None:
+            sys.modules.pop("torch", None)  # leave the no-torch state exactly as we found it
+        else:
+            sys.modules["torch"] = real_torch
+        tuning._TABLES.clear()
 
 
 def test_gb10_defaults_untouched():
