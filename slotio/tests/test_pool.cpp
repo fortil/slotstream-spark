@@ -69,6 +69,28 @@ TEST_CASE("shrinking unmaps the slots that go away and keeps the others") {
   CHECK(p.chunks() == 2);
 }
 
+TEST_CASE("the VMM window maps real chunks, keeps addresses stable, and takes a zero alignment") {
+  // pool.cpp calls cuMemAddressReserve with alignment 0, the driver's "pick the default" value;
+  // this case is what keeps that call from dividing by zero in the portable shim (cpu backend
+  // exercises the same mmap window path, no GPU needed).
+  PoolConfig c = small_cfg();
+  c.max_slots = 1200;
+  Pool p(MemType::VmmHostNuma, c);
+  p.resize_slots(624);
+  CHECK(p.chunks() == 2);
+  std::memset(p.slot_host(7), 0x5a, 4096);
+  uint8_t* s7 = p.slot_host(7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+  p.resize_slots(1200);  // grows in place: the old chunk address never moves
+  CHECK(p.chunks() == 4);
+  CHECK(p.slot_host(7) == s7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+  p.resize_slots(500);  // shrink frees whole chunks behind the window
+  CHECK(p.chunks() == 2);
+  CHECK(p.slot_host(7) == s7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+}
+
 TEST_CASE("CLOCK gives second chances and throws Exhausted when everything is pinned") {
   Clock c(8);
   Pins pins(8);

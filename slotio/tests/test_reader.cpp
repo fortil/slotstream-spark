@@ -123,8 +123,8 @@ TEST_CASE("Demand submitted after 100 Sweep jobs finishes first") {
   r.set_paused(false);
   BatchResult rd = r.join(bd);
   CHECK(rd.ok);
-  // 1 lane: when the Demand batch is done at most the one job that was already dispatched finished before it
-  CHECK(r.stats().jobs <= 2);
+  // 1 lane, cap 1: nothing dispatches while paused, so the demand job is exactly job #1 of the reader
+  CHECK(rd.jobs_done_total == 1);
   BatchResult rs = r.join(bs);
   CHECK(rs.ok);
   CHECK(rd.last_copy_done_ns < rs.last_copy_done_ns);

@@ -1,6 +1,10 @@
-#include <cuda.h>
+#include "slotio/gpualloc.hpp"
 #include <errno.h>
 #include <sys/mman.h>
+
+#ifndef MADV_HUGEPAGE
+#define MADV_HUGEPAGE 14  // best effort; ignored where unsupported
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +31,9 @@ void cu_check(CUresult r, const char* what) {
 constexpr uint64_t kHuge = 2ull << 20;
 }  // namespace
 
-Pool::Pool(MemType type, const PoolConfig& cfg) : type_(type), cfg_(cfg), owner_(cfg.max_slots, -1) {
+Pool::Pool(MemType type, const PoolConfig& cfg)
+    : type_(type), cfg_(cfg), owner_(cfg.max_slots, -1) {
+  sio::gpualloc::init();
   if (static_cast<uint64_t>(cfg_.slots_per_chunk) * cfg_.record_bytes > cfg_.chunk_bytes)
     throw std::invalid_argument("slots_per_chunk * record_bytes exceeds chunk_bytes");
   const size_t map_bytes = map_len() * sizeof(int32_t);
