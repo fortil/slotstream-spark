@@ -106,8 +106,8 @@ TEST_CASE("the VMM window maps real chunks, keeps addresses stable, and takes a 
   void* probe = mmap(hole, 2 << 20, PROT_READ | PROT_WRITE,
                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
   if (probe != MAP_FAILED) {
+    munmap(probe, 2 << 20);  // clean up before failing: doctest's FAIL aborts via exception
     FAIL("shrink left a real hole in the VMM window: MAP_FIXED_NOREPLACE landed at the freed chunk");
-    munmap(probe, 2 << 20);
   } else {
     REQUIRE(errno == EEXIST);
   }

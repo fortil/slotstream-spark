@@ -66,8 +66,8 @@ struct Fixture : FileFixture {
 }  // namespace
 
 TEST_CASE("staging works over the VMM window and keeps its bytes across an unrelated allocation") {
-  // exercises Staging on the same window path as the pool: guarded PROT_NONE holes must never
-  // let a foreign allocation be overwritten
+  // build/destroy smoke for Staging on the same window path as the pool (Staging itself never
+  // shrinks, so the hole-probe case lives in test_pool.cpp)
   Staging st(MemType::VmmHostNuma, 1, 4, 4096);
   CHECK(st.bytes() == 4 * 4096);
   uint8_t* base = st.host(0, 0);

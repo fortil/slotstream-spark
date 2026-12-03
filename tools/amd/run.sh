@@ -39,11 +39,11 @@ apply_knobs() {  # fails (non-zero) if ANY save or write fails, before the conta
   sudo -n /bin/sh -c '
     set -e
     d="$1"; ceil="$2"
-    cat /sys/devices/system/cpu/cpufreq/boost > "$d/boost"
+    cat /sys/devices/system/cpu/cpufreq/boost > "$d/boost.tmp" && mv "$d/boost.tmp" "$d/boost"
     echo 0 > /sys/devices/system/cpu/cpufreq/boost
     for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
       cpu=$(basename "$(dirname "$(dirname "$f")")")
-      cat "$f" > "$d/freq-$cpu.save"
+      cat "$f" > "$d/freq-$cpu.tmp" && mv "$d/freq-$cpu.tmp" "$d/freq-$cpu.save"
       echo "$ceil" > "$f"
     done
   ' apply "$SAVE_DIR" "$CPU_CEILING_KHZ"
@@ -53,11 +53,11 @@ restore_knobs() {  # tries everything; non-zero if any piece of state remains un
   sudo -n /bin/sh -c '
     bad=0
     d="$1"
-    if [ -f "$d/boost" ]; then
+    if [ -s "$d/boost" ]; then
       cat "$d/boost" > /sys/devices/system/cpu/cpufreq/boost || bad=1
     fi
     for s in "$d"/freq-*.save; do
-      [ -e "$s" ] || continue
+      [ -s "$s" ] || continue
       cpu=${s##"$d"/freq-}; cpu=${cpu%.save}
       cat "$s" > "/sys/devices/system/cpu/$cpu/cpufreq/scaling_max_freq" || bad=1
     done
@@ -74,9 +74,9 @@ on_exit() {
     rm -rf "$SAVE_DIR"
     exit "$orig"
   fi
+  # a host left modified outranks whatever the container returned
   echo "run.sh: host thermal state NOT fully restored; saves kept in $SAVE_DIR for manual recovery" >&2
-  [ "$orig" -eq 0 ] && exit 8
-  exit "$orig"
+  exit 8
 }
 
 if [ "${1:-}" = "status" ]; then
@@ -96,11 +96,14 @@ if ! command -v sudo > /dev/null || ! sudo -n true 2> /dev/null; then
     exit 3
   fi
 else
-  SAVE_DIR=$(mktemp -d /tmp/amd-run-state-XXXXXX)
-  KNOBS_APPLIED=0
   trap on_exit EXIT
-  apply_knobs  # any failure aborts here, with the trap restoring whatever got applied
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  SAVE_DIR=$(mktemp -d /tmp/amd-run-state-XXXXXX)
+  # the flag goes up BEFORE applying: from this point the knobs may be partially applied and
+  # every exit path - including an apply failure - must restore
   KNOBS_APPLIED=1
+  apply_knobs  # a failure aborts here, with the trap restoring what got applied
 fi
 
 mkdir -p "$TRITON_CACHE_HOST"

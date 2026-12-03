@@ -311,8 +311,8 @@ int main(int argc, char** argv) {
          "every slot written >= 3 times, all turnovers-A records evicted\n");
 
   // ---- 2) 1,000 ensures with a one-shot injected fault every fifth call.
-  // Each (layer, window) pair is visited at most once, so a faulted call always has misses and
-  // the injected fault really fires. The fault depth varies (it can hit mid-batch, after some
+  // Fresh windows make every call a miss (the fault really fires); the dedicated mixed
+  // hit+miss scenario above covers the resident-hit path. The fault depth varies (it can hit mid-batch, after some
   // records already landed in victim slots), flt->fired() is checked, and on odd-fault
   // iterations the previous generation's pins are kept alive to prove a fault restores them.
   int fault_ok = 0, plain_ok = 0, verified_records = 0;
@@ -343,7 +343,7 @@ int main(int argc, char** argv) {
     if (map_snapshot(pool, hot, L) != hot_before) die("mixed-batch fault disturbed resident hits");
     for (int k = 0; k < 4; ++k)
       if (pool.map_host()[L * kExperts + 100 + k] != -1) die("mixed-batch fault published a fresh id");
-    ensure_and_check(en, pool, verifier, L, batch, gen++, false);
+    ensure_and_check(en, pool, verifier, L, batch, gen++, true);  // verify the retried bytes too
     progress = gen;
     printf("mixed fault: 4 resident hits untouched, 4 fresh ids unpublished, retry ok\n");
   }
@@ -355,11 +355,11 @@ int main(int argc, char** argv) {
     std::vector<int32_t> ids(kBatch);
     for (int k = 0; k < kBatch; ++k) ids[k] = static_cast<int32_t>(base + k);
     if (it % 5 == 4) {
-      // live_pins: the iteration before this one skipped the progress advance, so its pins are
-      // still alive here and a fault must restore them exactly
+      // every fault here carries live pins: the preceding iteration always skips the progress
+      // advance, so its pins are still alive at entry and the fault must restore them exactly
       Pins::Snapshot pins_before = en.pins().snapshot();
       auto map_before = map_snapshot(pool, ids, layer);
-      auto flt = std::make_shared<ReadFault>(it % kBatch);  // depth varies: sometimes mid-batch
+      auto flt = std::make_shared<ReadFault>(it % kBatch);  // depth varies: may fail after some landed
       reader.set_fault(flt);
       bool threw = false;
       try {
@@ -373,15 +373,16 @@ int main(int argc, char** argv) {
       if (live_pins) {
         if (pins_after.count != pins_before.count || pins_after.gen != pins_before.gen)
           die("live pins not restored after faulted ensure at iter " + std::to_string(it));
-      } else if (pins_after.count != 0) {
-        die("pins not empty after faulted ensure at iter " + std::to_string(it));
+      } else {
+        die("unexpected pin state after faulted ensure at iter " + std::to_string(it));  // unreachable today
       }
       if (map_snapshot(pool, ids, layer) != map_before)
         die("faulted ensure published ids at iter " + std::to_string(it));
-      // the batch is one-shot: retry the same ids, partly as hits now, and verify bytes
-      std::vector<int32_t> mixed(ids.begin(), ids.begin() + kBatch / 2);
-      for (int k = 0; k < kBatch / 2; ++k) mixed.push_back(static_cast<int32_t>(base + kBatch + k));
-      ensure_and_check(en, pool, verifier, layer, mixed, gen, it % 50 == 4);
+      // one-shot fault: a retry of the same fresh ids (still all misses - the failed call
+      // published nothing) must now succeed
+      std::vector<int32_t> retry(ids.begin(), ids.begin() + kBatch / 2);
+      for (int k = 0; k < kBatch / 2; ++k) retry.push_back(static_cast<int32_t>(base + kBatch + k));
+      ensure_and_check(en, pool, verifier, layer, retry, it % 50 == 4 ? gen : gen, it % 50 == 4);
       if (it % 50 == 4) verified_records += kBatch;
       ++gen;
       progress = gen;

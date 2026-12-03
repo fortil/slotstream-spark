@@ -131,6 +131,30 @@ TEST_CASE("Demand submitted after 100 Sweep jobs finishes first") {
   CHECK(std::memcmp(d.data(), tf.bytes.data() + 5 * kRec, kRec) == 0);
 }
 
+TEST_CASE("a fully failed batch reports the reader-wide count, not its own zero successes") {
+  // this is the case that separates the completion-time snapshot from the old last-success
+  // snapshot: the old code never updated jobs_at_done for a zero-success batch and reported 0
+  TmpFile tf("t_reader_zerobatch.bin");
+  File f = File::open_direct(tf.path);
+  Reader::Config c;
+  c.lanes = 1;
+  c.total_cap = 1;
+  Reader r(c);
+  std::vector<uint8_t> out(2 * kRec);
+  std::vector<Job> ok;
+  for (int i = 0; i < 2; ++i) ok.push_back({&f, uint64_t(i) * kRec, kRec, out.data() + size_t(i) * kRec, Priority::Demand});
+  CHECK(r.join(r.submit(ok.data(), ok.size())).ok);
+  CHECK(r.stats().jobs == 2);
+  auto flt = std::make_shared<ReadFault>(0);  // the next batch fails on its first job
+  r.set_fault(flt);
+  uint8_t d[kRec];
+  Job bad{&f, 2 * kRec, kRec, d, Priority::Demand};
+  BatchResult res = r.join(r.submit(&bad, 1));
+  CHECK_FALSE(res.ok);
+  CHECK(res.jobs_done_total == 2);  // the reader-wide count at completion, not this batch's 0
+  CHECK(res.bytes == 0);
+}
+
 TEST_CASE("jobs_done_total is frozen at completion even when the tail job skips") {
   // the fault fires on the second job: the third skips, so the last success came earlier -
   // the snapshot must still be taken when remaining hits zero, not at the last success

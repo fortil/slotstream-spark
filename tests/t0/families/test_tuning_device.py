@@ -81,7 +81,15 @@ def test_unknown_device_or_typo_is_fail_closed():
     tuning._TABLES.clear()
     try:
         with pytest.raises(ValueError):
-            tuning._table()
+            tuning.device_key()
+        # and the defensive else inside _table() directly (unreachable through device_key today)
+        real_key = tuning.device_key
+        tuning.device_key = lambda: "gfx1150"
+        try:
+            with pytest.raises(ValueError):
+                tuning._table()
+        finally:
+            tuning.device_key = real_key
     finally:
         os.environ.pop("SLOTSTREAM_TUNING_DEVICE")
         tuning._TABLES.clear()
@@ -101,7 +109,9 @@ def test_unknown_device_or_typo_is_fail_closed():
         tuning._TABLES.clear()
 
 
-def test_gb10_defaults_untouched():
+def test_gb10_defaults_untouched(monkeypatch):
+    monkeypatch.setenv("SLOTSTREAM_TUNING_DEVICE", "gb10")  # explicit: this must hold inside ROCm too
+    tuning._TABLES.clear()
     assert TABLE_PATH.exists()
     monkey_free = tuning._load_table(TABLE_PATH)
     assert "2560x2560x4x64" in monkey_free["shapes"]      # the frozen NVIDIA table still loads

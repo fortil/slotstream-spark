@@ -76,8 +76,9 @@ def device_key() -> str:
         import torch
         if getattr(torch.version, "hip", None):
             return "gfx1151"
-    except Exception:
-        pass
+    except ImportError:
+        pass  # no torch at all: the NVIDIA default is correct
+    # any other torch import/detection failure propagates: guessing gb10 could hide a wrong table
     return "gb10"
 
 
