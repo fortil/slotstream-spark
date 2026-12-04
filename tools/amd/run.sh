@@ -14,6 +14,7 @@ set -euo pipefail
 IMAGE="${SLOTSTREAM_AMD_IMAGE:-slotstream-amd:local}"
 CPU_CEILING_KHZ="${SLOTSTREAM_CPU_CEILING_KHZ:-3000000}"
 TRITON_CACHE_HOST="${SLOTSTREAM_TRITON_CACHE:-$HOME/slotstream-amd/triton-cache}"
+MODELS_HOST="${SLOTSTREAM_MODELS:-$HOME/models}"
 
 probe() {  # one-line health snapshot; never fails the run by itself
   local mem cpu gpu gtt load
@@ -119,6 +120,7 @@ podman run --rm \
   -e SLOTIO_BACKEND=hip \
   --mount type=tmpfs,dst=/cache,tmpfs-size=8g \
   -v "$TRITON_CACHE_HOST:/cache/triton" \
+  -v "$MODELS_HOST:/models:ro" \
   -v "$PWD:/work:ro" \
   -w /work \
   --entrypoint /bin/sh \
