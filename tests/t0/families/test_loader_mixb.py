@@ -104,6 +104,27 @@ def test_manifest_validation_is_fail_closed(tmp_path):
     (tmp_path / "manifest.json").write_text(json.dumps(m))
     with pytest.raises(ValueError):
         MixBLoader(tmp_path, num_experts=4)
+    m = _manifest()
+    m["alignment"] = 8192  # the artifact pins the record alignment; a different one is fatal
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError):
+        MixBLoader(tmp_path, num_experts=4)
+    m = _manifest()
+    for p, (_, off, ln) in zip(m["expert_record_layout"], STEP37.expert_record.pieces):
+        p["offset"], p["words"] = off // 4, ln // 4  # the real packer writes int32 words
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+    loader = MixBLoader(tmp_path, num_experts=4)  # either spelling decodes to the same geometry
+    assert loader.num_pool_layers == 2
+    m = _manifest()
+    m["expert_record_layout"][1]["offset"] += 4  # wrong offsets fail in either scale
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError):
+        MixBLoader(tmp_path, num_experts=4)
+    m = _manifest()
+    m["expert_record_layout"][1]["words"] += 4
+    (tmp_path / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(ValueError):
+        MixBLoader(tmp_path, num_experts=4)
 
 
 @pytest.mark.cuda

@@ -40,13 +40,13 @@ def _engine_layer(x, lw, cache, pos0, kind, cos, sin, pool=None, router_bias=Non
     q = ops.rms_norm(q, lw["q_norm"])
     k = ops.rms_norm(k, lw["k_norm"])
     q, k = ops.rope_apply(q, k, ct, st)
-    positions = torch.arange(pos0, pos0 + t_len, device="cuda")
-    slot = positions % 512 if kind == "sliding" else positions
-    cache["k"][slot] = k
-    cache["v"][slot] = v
+    # linear cache: the ring cannot serve a prefill chunk (its own writes would collide with
+    # the old keys its early queries still need); the window rides on the mask
+    cache["k"][pos0:pos0 + t_len] = k
+    cache["v"][pos0:pos0 + t_len] = v
     att = torch.empty(t_len, hq, D, dtype=torch.float32, device="cuda")
     attn_prefill(q.contiguous(), cache["k"], cache["v"], gate, att, pos0,
-                 window=512 if kind == "sliding" else 0)
+                 window=512 if kind == "sliding" else 0, cache_ring=False)
     o = gemm(att.to(torch.bfloat16).reshape(t_len, hq * D), lw["o_proj"])
     x = (x.float() + o).to(torch.bfloat16)
     normed2 = ops.rms_norm(x, lw["post_norm"])
@@ -84,16 +84,13 @@ def _ref_layer(x64, rw, cache_k64, cache_v64, pos0, kind, cos_r, sin_r, records=
     q = ref_cpu.apply_rope(q, ct, st)
     k = ref_cpu.apply_rope(k, ct, st)
     positions = np.arange(pos0, pos0 + t_len)
-    slot = positions % 512 if kind == "sliding" else positions
-    cache_k64[slot] = k
-    cache_v64[slot] = v.reshape(t_len, 8, D)
+    cache_k64[pos0:pos0 + t_len] = k
+    cache_v64[pos0:pos0 + t_len] = v.reshape(t_len, 8, D)
     keys_abs = np.arange(pos0 + t_len)
+    rows = keys_abs
     m = keys_abs[None, :] <= positions[:, None]
     if kind == "sliding":
         m &= keys_abs[None, :] > positions[:, None] - 512
-        rows = keys_abs % 512
-    else:
-        rows = keys_abs
     n_rep = hq // 8
     kr = ref_cpu.repeat_kv(cache_k64[rows].transpose(1, 0, 2), n_rep)
     vr = ref_cpu.repeat_kv(cache_v64[rows].transpose(1, 0, 2), n_rep)
@@ -126,11 +123,12 @@ def test_prefill_chunk_matches_fp64_reference():
     pool, _ = make_pool(8, seed=37)
     cos, sin = ops.rope_tables(64, STEP37.rope_theta_full, 768, device="cuda",
                                llama3=(2.0, 131_072.0, 1.0, 32.0))
-    cos_s, sin_s = ops.rope_tables(D, STEP37.rope_theta_sliding, 768, device="cuda")
+    cos_s, sin_s = ops.rope_tables(D, STEP37.rope_theta_sliding, 768, device="cuda",
+                               llama3=(2.0, 131_072.0, 1.0, 32.0))
     from slotstream_spark.model.families.ref_cpu import rope_inv_freq, rope_tables as ref_tables
     inv_f = rope_inv_freq(64, STEP37.rope_theta_full, llama3=(2.0, 131_072.0, 1.0, 32.0))
     cos_r, sin_r = ref_tables(np.arange(768), inv_f)
-    inv_s = rope_inv_freq(D, STEP37.rope_theta_sliding)
+    inv_s = rope_inv_freq(D, STEP37.rope_theta_sliding, llama3=(2.0, 131_072.0, 1.0, 32.0))
     cos_rs, sin_rs = ref_tables(np.arange(768), inv_s)
 
     t_len, pos0 = 16, 11
@@ -141,14 +139,14 @@ def test_prefill_chunk_matches_fp64_reference():
                                   ("moe_slide", "sliding", 505)):
         seed = {"dense": 100, "moe_full": 200, "moe_slide": 300}[name]
         lw, rw = _layer_weights(seed, kind)
-        ck = torch.zeros(512, 8, D, device="cuda").to(torch.bfloat16)
-        cv = torch.zeros(512, 8, D, device="cuda").to(torch.bfloat16)
+        ck = torch.zeros(1024, 8, D, device="cuda").to(torch.bfloat16)
+        cv = torch.zeros(1024, 8, D, device="cuda").to(torch.bfloat16)
         ck64 = ck.double().cpu().numpy()
         cv64 = cv.double().cpu().numpy()
         # identical pre-filled cache history on both sides (rows 0..pos0-1 of the window)
         gh = torch.Generator().manual_seed(seed + 9)
-        hist_k = torch.randn(512, 8, D, generator=gh).to(torch.bfloat16)
-        hist_v = torch.randn(512, 8, D, generator=gh).to(torch.bfloat16)
+        hist_k = torch.randn(1024, 8, D, generator=gh).to(torch.bfloat16)
+        hist_v = torch.randn(1024, 8, D, generator=gh).to(torch.bfloat16)
         ck[:] = hist_k
         cv[:] = hist_v
         ck64[:] = hist_k.double().cpu().numpy()

@@ -5,11 +5,12 @@ sync, no data-dependent control flow. Conventions are the official `modeling_ste
 
 - RMSNorm multiplies by `(weight + 1)` with eps 1e-5, computed in fp32 over the bf16 input and
   cast back (the artifact stores norms WITHOUT the +1);
-- the router computes logits in fp32 (the resident 8-bit gate GEMV plus the fp32 bias),
-  sigmoid, normalization over all 288 experts, top-8, renormalisation, x 3.0;
+- the router computes the gate logits in fp32 (the resident 8-bit gate GEMV), takes the
+  sigmoid, selects top-8 by (probability + bias), renormalises the selection, x 3.0;
 - rope rotates the first `dim_rotary` dims with the HF rotate_half pairing and passes the rest
-  through; the tables are built once per layer type (full: theta 5,000,000, 64 dims, llama3;
-  sliding: theta 10,000, all 128 dims, no scaling).
+  through; the tables are built once per layer type (full: theta 5,000,000, 64 dims; sliding:
+  theta 10,000, all 128 dims - both with the llama3 scaling, verified against the official
+  rotary embedding).
 """
 import torch
 
@@ -37,31 +38,39 @@ def silu_clamp(gate: torch.Tensor, up: torch.Tensor, limit: float = 0.0) -> torc
     return (g * u).to(gate.dtype)
 
 
+def _router_math(logits: torch.Tensor, bias: torch.Tensor, top_k: int,
+                 scaling: float) -> tuple:
+    """The official `router_bias_func` (modeling_step3p7.py, the use_moe_router_bias path):
+    fp32 sigmoid of the gate logits, SELECTION by (probability + bias) - the bias rides on
+    the probability, never on the logits, which is what breaks the sigmoid-saturation ties -
+    then the weights are the raw probabilities of the selected experts renormalised over the
+    top-k only (no normalisation over all experts) and scaled. The +1e-20 is the official
+    epsilon."""
+    p = torch.sigmoid(logits.float())
+    _, idx = torch.topk(p + bias.float().unsqueeze(0), top_k, dim=-1)
+    wp = torch.gather(p, -1, idx)
+    wp = wp / (wp.sum(-1, keepdim=True) + 1e-20) * scaling
+    return idx.to(torch.int32), wp.float()
+
+
 def router_top8(x: torch.Tensor, gate_w: AffineWeight, bias: torch.Tensor,
                 top_k: int = STEP37.top_k, scaling: float = STEP37.router_scaling) -> tuple:
-    """x bf16 [1, H] -> (int32 slot/expert ids [top_k], fp32 weights [top_k]). fp32 logits from
-    the resident gate GEMV + bias, sigmoid, sum-normalisation, top-k, renormalisation, x 3.0."""
+    """x bf16 [1, H] -> (int32 slot/expert ids [top_k], fp32 weights [top_k])."""
     if x.dim() != 2 or x.shape[0] != 1:
         raise ValueError("router takes one token: x [1, H]")
-    logits = gemv(x, gate_w).float().reshape(-1) + bias.float()
-    p = torch.sigmoid(logits)
-    p = p / p.sum()
-    w, idx = torch.topk(p, top_k)
-    return idx.to(torch.int32), (w / w.sum() * scaling).float()
+    logits = gemv(x, gate_w).float().reshape(1, -1)
+    idx, wp = _router_math(logits, bias, top_k, scaling)
+    return idx.reshape(-1), wp.reshape(-1)
 
 
 def router_top8_batch(x: torch.Tensor, gate_w: AffineWeight, bias: torch.Tensor,
                       top_k: int = STEP37.top_k, scaling: float = STEP37.router_scaling) -> tuple:
     """x bf16 [T, H] -> (int32 ids [T, top_k], fp32 weights [T, top_k]). The same per-row
-    official math as router_top8 (fp32 logits, sigmoid, sum-normalise, top-k, renormalise,
-    x 3.0), batched: the GEMV kernel is row-independent, so each row equals its 1-row call."""
+    official math as router_top8, batched: the GEMV kernel is row-independent, so each row
+    equals its 1-row call."""
     if x.dim() != 2 or not x.is_contiguous() or x.dtype != torch.bfloat16:
         raise ValueError("x must be a contiguous bf16 [T, H] tensor")
-    logits = gemv(x, gate_w).float() + bias.float()
-    p = torch.sigmoid(logits)
-    p = p / p.sum(-1, keepdim=True)
-    w, idx = torch.topk(p, top_k, dim=-1)
-    return idx.to(torch.int32), (w / w.sum(-1, keepdim=True) * scaling).float()
+    return _router_math(gemv(x, gate_w).float(), bias, top_k, scaling)
 
 
 def rope_tables(dim_rotary: int, theta: float, max_positions: int, llama3=None,

@@ -47,15 +47,23 @@ class MixBLoader:
 
     def _check_layout(self):
         spec = STEP37.expert_record
-        want = [{"piece": name, "offset": off, "words": ln // 4}
-                for name, off, ln in spec.pieces]
+        alignment = self.manifest.get("alignment")
+        if alignment is not None and int(alignment) != spec.alignment:
+            raise ValueError(f"manifest alignment {alignment} does not match the spec")
         try:
-            got = [{k: p[k] for k in ("piece", "offset", "words")}
+            got = [(str(p["piece"]), int(p["offset"]), int(p["words"]))
                    for p in self.manifest["expert_record_layout"]]
         except (KeyError, TypeError) as e:
             raise ValueError(f"malformed manifest record layout: {e}") from e
-        if got != want:
-            raise ValueError("manifest record layout does not match the spec")
+        if [name for name, _, _ in got] != [name for name, _, _ in spec.pieces]:
+            raise ValueError("manifest record layout names do not match the spec")
+        # the packed artifact's manifest is written in int32 WORDS (offsets and sizes, x4 =
+        # the spec's byte geometry, verified to the 12,779,520 B record total), the synthetic
+        # test manifests use bytes; either spelling must decode to exactly the spec geometry
+        for (name, off, ln), (_, moff, mwords) in zip(spec.pieces, got):
+            if mwords != ln // 4 or moff not in (off, off // 4):
+                raise ValueError(f"manifest piece {name}: offset {moff}/words {mwords} "
+                                 f"does not match the spec (offset {off}, bytes {ln})")
 
     def _experts_path(self) -> str:
         return os.path.join(self.dir, "experts.bin")

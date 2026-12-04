@@ -142,11 +142,12 @@ def test_three_layer_decode_matches_fp64_reference():
     torch.manual_seed(0)
     pool, _ = make_pool(8, seed=31)
     cos, sin = ops.rope_tables(64, STEP37.rope_theta_full, 16, device="cuda")
-    cos_s, sin_s = ops.rope_tables(D, STEP37.rope_theta_sliding, 16, device="cuda")
+    cos_s, sin_s = ops.rope_tables(D, STEP37.rope_theta_sliding, 16, device="cuda",
+                               llama3=(2.0, 131_072.0, 1.0, 32.0))
     from slotstream_spark.model.families.ref_cpu import rope_inv_freq, rope_tables as ref_tables
     inv_f = rope_inv_freq(64, STEP37.rope_theta_full)
     cos_r, sin_r = ref_tables(np.arange(16), inv_f)
-    inv_s = rope_inv_freq(D, STEP37.rope_theta_sliding)
+    inv_s = rope_inv_freq(D, STEP37.rope_theta_sliding, llama3=(2.0, 131_072.0, 1.0, 32.0))
     cos_rs, sin_rs = ref_tables(np.arange(16), inv_s)
 
     x = (torch.randn(1, H, generator=torch.Generator().manual_seed(1)) * 0.5).to(torch.bfloat16).cuda()

@@ -156,6 +156,8 @@ def test_prefill_wrapper_validation():
         attn_prefill(q, k, v, gate, out, 60)
     with pytest.raises(ValueError):  # the ring cache must hold the window rows
         attn_prefill(q, k, v, gate, out, 0, window=512)
+    with pytest.raises(ValueError):  # linear windowed read past the cache end
+        attn_prefill(q, k, v, gate, out, 0, window=512, cache_ring=False)
     with pytest.raises(ValueError):
         attn_prefill(q.float(), k, v, gate, out, 0)
     with pytest.raises(ValueError):

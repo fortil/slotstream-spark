@@ -156,10 +156,10 @@ def test_glue_ops_official_conventions():
 def test_router_top8_matches_ref_semantics():
     g = torch.Generator().manual_seed(13)
     qw = torch.randint(-2**31, 2**31 - 1, (288, 1024), generator=g, dtype=torch.int64).to(torch.int32)
-    # with real-scale gate weights the logits reach +/-16 and the sigmoid saturates: every such
-    # expert ties at p == 1.0 in fp32 and top-k order between ties is scan order, not value
-    # order. These small scales keep the logits inside the sigmoid's sensitive range so the
-    # fp32 engine and the fp64 reference cannot disagree about the top-8 SET boundary.
+    # the official selection is by (sigmoid(logit) + bias): with real-scale gate weights the
+    # logits reach +/-16, hundreds of experts saturate at p == 1.0, and the BIAS is what
+    # separates them in the top-8. These small gate scales keep p unsaturated so the test
+    # exercises the value ordering too, not only the bias ordering.
     s = (torch.randn(288, 64, generator=g) * 2.5e-4).to(torch.bfloat16)
     b = (torch.randn(288, 64, generator=g) * 1e-3).to(torch.bfloat16)
     bias = (torch.randn(288, generator=g) * 1.0).to(torch.float32)
@@ -167,12 +167,12 @@ def test_router_top8_matches_ref_semantics():
     w = AffineWeight(qw.cuda(), s.cuda(), b.cuda(), 8, 64, 288, 4096)
     idx, wt = backend_ops.router_top8(x.cuda(), w, bias.cuda())
     gate64 = ref_cpu.dequant_affine8(qw.numpy(), s.double().numpy(), b.double().numpy())
-    logits = gate64 @ x[0].double().numpy() + bias.double().numpy()
+    logits = gate64 @ x[0].double().numpy()
     p = 1.0 / (1.0 + np.exp(-logits))
-    p = p / p.sum()
-    want_idx = np.argsort(-p, kind="stable")[:8]
+    sel = p + bias.double().numpy()
+    want_idx = np.argsort(-sel, kind="stable")[:8]
     want_w = p[want_idx]
-    want_w = want_w / want_w.sum() * 3.0
+    want_w = want_w / (want_w.sum() + 1e-20) * 3.0
     assert set(idx.cpu().tolist()) == set(want_idx.tolist())
     order = np.argsort(idx.cpu().numpy())
     assert np.allclose(wt.cpu().numpy()[order], want_w[np.argsort(want_idx)], atol=1e-6)

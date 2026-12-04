@@ -22,6 +22,7 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
+from tokenizers import Tokenizer
 
 from slotstream_spark.kernels import affine_ref
 from slotstream_spark.kernels.attn_step37 import attn_prefill
@@ -72,11 +73,15 @@ def _preload_residents(loader):
 
 
 def _rope_tables(kind, positions):
+    """Both layer types carry the llama3 frequency scaling (verified against the official
+    Step3p7RotaryEmbedding: the sliding inv_freq equals the llama3-smoothed theta-10000
+    table, ratio 0.736 in the mid band - the plain theta table is wrong there)."""
+    llama3 = tuple(v for k, v in STEP37.rope_scaling if k != "rope_type")
     if kind == "full":
-        llama3 = tuple(v for _, v in STEP37.rope_scaling)
         return ops.rope_tables(64, STEP37.rope_theta_full, positions, device="cuda",
                                llama3=llama3)
-    return ops.rope_tables(D, STEP37.rope_theta_sliding, positions, device="cuda")
+    return ops.rope_tables(D, STEP37.rope_theta_sliding, positions, device="cuda",
+                           llama3=llama3)
 
 
 def _layer_chunk(x, r, kcache, vcache, pos0, kind, cos, sin, pool, limits):
@@ -92,13 +97,15 @@ def _layer_chunk(x, r, kcache, vcache, pos0, kind, cos, sin, pool, limits):
     q = ops.rms_norm(q, r["q_norm"])
     k = ops.rms_norm(k, r["k_norm"])
     q, k = ops.rope_apply(q, k, ct, st)
-    positions = torch.arange(pos0, pos0 + t_len, device="cuda")
-    slot = positions % STEP37.sliding_window if kind == "sliding" else positions
-    kcache[slot] = k
-    vcache[slot] = v
+    # LINEAR cache for the chunk (ring addressing cannot serve a prefill chunk: its own
+    # writes would collide with the old keys its early queries still need); the window
+    # mask rides on window=512, the cache rows stay 0..pos0+T-1
+    kcache[pos0:pos0 + t_len] = k
+    vcache[pos0:pos0 + t_len] = v
     att = torch.empty(t_len, hq, D, dtype=torch.float32, device="cuda")
     attn_prefill(q.contiguous(), kcache, vcache, gate, att, pos0,
-                 window=STEP37.sliding_window if kind == "sliding" else 0)
+                 window=STEP37.sliding_window if kind == "sliding" else 0,
+                 cache_ring=False)
     o = gemm(att.to(torch.bfloat16).reshape(t_len, hq * D), r["o_proj"])
     x = (x.float() + o).to(torch.bfloat16)
     normed2 = ops.rms_norm(x, r["post_norm"])
@@ -126,7 +133,7 @@ def run(args):
     t0 = time.time()
     res, embed = _preload_residents(loader)
     lm_head = loader.resident_affine("lm_head", device="cuda")
-    final_w = loader.norm_weight("model.norm.weight").cuda()
+    final_w = loader.norm_weight("model.norm").cuda()   # the key already carries .weight
     print(f"residents loaded in {time.time() - t0:.0f}s", flush=True)
 
     rows_file = args.wikitext_dir / "test_rows.json"
@@ -135,10 +142,14 @@ def run(args):
     rows_sha = hashlib.sha256(rows_file.read_bytes()).hexdigest()
     if rows_sha != pin_file.read_text().strip():
         raise SystemExit("wikitext sha mismatch against the pin")
-    n_win = min(args.windows, len(rows) // args.window_len)
-    ids = torch.tensor([rows[i * args.window_len:(i + 1) * args.window_len]
+    # the H2 tokenization, character for character: join with blank lines, encode without
+    # special tokens - same ids_sha256 basis as the frozen H2 PPL figures
+    tok = Tokenizer.from_file(str(args.tokenizer))
+    ids = [int(t) for t in tok.encode("\n\n".join(rows), add_special_tokens=False).ids]
+    n_win = min(args.windows, len(ids) // args.window_len)
+    ids = torch.tensor([ids[i * args.window_len:(i + 1) * args.window_len]
                         for i in range(n_win)], dtype=torch.long)
-    print(f"tokenized wikitext: {len(rows)} tokens -> {n_win} windows x {args.window_len} "
+    print(f"tokenized wikitext: {ids.numel()} tokens -> {n_win} windows x {args.window_len} "
           f"(rows_sha={rows_sha[:12]})", flush=True)
 
     w_len = args.window_len
@@ -149,6 +160,7 @@ def run(args):
     torch.cuda.empty_cache()
 
     t1 = time.time()
+    dumps = [h[0].detach().clone().cpu()] if args.dump_hidden else None
     for l in range(STEP37.num_layers):
         kind = "full" if l in STEP37.full_layers else "sliding"
         cos, sin = _rope_tables(kind, w_len)
@@ -163,12 +175,19 @@ def run(args):
                 xw[c0:c0 + args.chunk] = _layer_chunk(
                     xw[c0:c0 + args.chunk], res[l], kcache, vcache, c0, kind, cos, sin,
                     pool, limits)
+        if dumps is not None:
+            dumps.append(h[0].detach().clone().cpu())
         if pool is not None:
             del pool
             torch.cuda.empty_cache()
         if l % 4 == 0:
             print(f"  layer {l}/45 done ({time.time() - t1:.0f}s)", flush=True)
     print(f"layers done in {time.time() - t1:.0f}s", flush=True)
+    if dumps is not None:
+        args.dump_hidden.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(torch.stack(dumps), args.dump_hidden)
+        print(f"hidden dump saved: {args.dump_hidden} "
+              f"{tuple(torch.stack(dumps).shape)}", flush=True)
 
     t2 = time.time()
     total_nll, total_toks, per_win = 0.0, 0, []
@@ -193,9 +212,11 @@ def run(args):
         "seconds_layers": time.time() - t1, "seconds_lm_head": time.time() - t2,
         "per_window": per_win,
     }
-    args.out.write_text(json.dumps(summary, indent=2) + "\n")
+    print(json.dumps(summary, indent=2), flush=True)
     print(f"FINAL PPL = {ppl:.4f} over {n_win} windows ({total_toks} tokens) "
           f"(H2 bf16 reference 1.8388, H2 Mix B layer harness 1.8480)", flush=True)
+    if args.out is not None:
+        args.out.write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
 
@@ -203,12 +224,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--artifact", required=True, type=Path)
     ap.add_argument("--wikitext-dir", required=True, type=Path)
+    ap.add_argument("--tokenizer", required=True, type=Path,
+                    help="tokenizer.json of the source checkpoint")
     ap.add_argument("--windows", type=int, default=32)
     ap.add_argument("--window-len", type=int, default=2048)
     ap.add_argument("--chunk", type=int, default=256)
     ap.add_argument("--label", default="mixb-engine-kernels")
-    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--out", type=Path, default=None,
+                    help="optional JSON copy; the summary always prints to stdout (the "
+                         "container work tree is read-only)")
+    ap.add_argument("--dump-hidden", type=Path, default=None,
+                    help="save the window-0 hidden states after the embedding and after each "
+                         "layer (differential debugging vs the official path)")
     args = ap.parse_args()
+    if args.chunk > STEP37.sliding_window:
+        raise SystemExit("chunk must not exceed the 512 sliding window: the harness writes "
+                         "a chunk's KV before attending it, and a longer chunk would leave "
+                         "ring rows holding FUTURE positions' keys when they are read")
     run(args)
 
 

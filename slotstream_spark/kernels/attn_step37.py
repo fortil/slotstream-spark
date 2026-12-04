@@ -21,8 +21,12 @@ only on its q and the cache rows it reads.
 
 `attn_prefill` runs one prompt chunk of T rows starting at absolute position pos0: query row t
 sees the keys in `(pos0 + t - window, pos0 + t]`. Full attention reads the contiguous rows
-0..pos0+T-1; the sliding window reads ring row `(absolute position) % 512` directly - the same
-cache the decode kernel addresses, so a prefill chunk never copies KV. Keys are scanned in one
+0..pos0+T-1. The sliding window rides on the mask; the cache layout is chosen by `cache_ring`:
+a linear full-history cache for prefill chunks (the ring cannot serve a chunk - its own writes
+would collide with the old keys its early queries still need, whose slots are the same
+`(position) % 512` the chunk writes for its future positions), or the decode ring row
+`(absolute position) % 512` when a caller manages the ring the way decode does. Keys are
+scanned in one
 fixed order from `lo` (0 for full; the tile's own window start for sliding), masked
 scores are exactly -inf, and a fully masked block leaves the running max and sum untouched
 (exp(-inf) = 0, alpha = 1), so a row's value depends only on its own q, its gate and the cache
@@ -122,7 +126,8 @@ def attn_decode(q, k_cache, v_cache, gate, out, start: int, visible: int, *,
 @triton.jit
 def _attn_prefill(q_ptr, k_ptr, v_ptr, gate_ptr, out_ptr, pos0, t_len,
                   HKV: tl.constexpr, HQ: tl.constexpr, D: tl.constexpr,
-                  WINDOW: tl.constexpr, BM: tl.constexpr, BN: tl.constexpr):
+                  WINDOW: tl.constexpr, RING: tl.constexpr, BM: tl.constexpr,
+                  BN: tl.constexpr):
     pid_m = tl.program_id(0)
     h = tl.program_id(1)
     rows = pid_m * BM + tl.arange(0, BM)                 # local query rows of this tile
@@ -146,7 +151,7 @@ def _attn_prefill(q_ptr, k_ptr, v_ptr, gate_ptr, out_ptr, pos0, t_len,
     for n0 in range(lo, hi, BN):
         keys = n0 + tl.arange(0, BN)                     # absolute key positions
         km = keys < hi
-        if WINDOW > 0:
+        if RING:
             krow = keys % WINDOW
         else:
             krow = keys
@@ -173,16 +178,24 @@ def _attn_prefill(q_ptr, k_ptr, v_ptr, gate_ptr, out_ptr, pos0, t_len,
 
 
 def attn_prefill(q, k_cache, v_cache, gate, out, pos0: int, *,
-                 num_kv_heads: int = 8, window: int = 0) -> torch.Tensor:
+                 num_kv_heads: int = 8, window: int = 0,
+                 cache_ring: bool | None = None) -> torch.Tensor:
     """q bf16 [T, HQ, 128] (post norm+rope, absolute positions pos0..pos0+T-1) · k_cache/v_cache
     bf16 [pos_max, HKV, 128] · gate fp32 [T, HQ] (the g_proj logits, pre-sigmoid) · out fp32
     [T, HQ, 128] (post gate) -> out. Full attention (window=0) reads the contiguous rows
-    0..pos0+T-1; window=512 reads the ring row `(absolute position) % 512` like attn_decode, so
-    the persistent cache serves the chunk directly. Row layout per HF: query head h reads kv
-    head h // (HQ // HKV)."""
+    0..pos0+T-1. Sliding window (window=512) masks the keys to `(pos0 + t - 512, pos0 + t]` and
+    addresses them through `cache_ring`: True reads the ring row `(absolute position) % 512`
+    (the DECODE cache layout - valid for one decode position at a time, NEVER for a prefill
+    chunk, whose own writes would collide with the old keys its early queries still need);
+    False (the PREFILL layout) reads the linear rows 0..pos0+T-1 of a full-history cache. Row
+    layout per HF: query head h reads kv head h // (HQ // HKV)."""
+    if cache_ring is None:
+        cache_ring = window > 0
     if window not in (0, 512):
         raise ValueError("window must be 0 (contiguous prefix) or 512 (the sliding ring)")
     t_len, hq, d = q.shape
+    if not cache_ring and window and pos0 + t_len > k_cache.shape[0]:
+        raise ValueError("linear windowed read past the cache end")
     if q.dtype != torch.bfloat16 or q.dim() != 3 or d != HEAD_DIM or not q.is_contiguous():
         raise ValueError("q must be contiguous bf16 [T, HQ, 128]")
     if hq not in (64, 96) or hq % num_kv_heads:
@@ -205,7 +218,7 @@ def attn_prefill(q, k_cache, v_cache, gate, out, pos0: int, *,
     cfg = tuning.attn_prefill_config()
     h = _attn_prefill[(triton.cdiv(t_len, BLOCK_M), hq)](
         q, k_cache, v_cache, gate, out, pos0, t_len,
-        HKV=num_kv_heads, HQ=hq, D=HEAD_DIM, WINDOW=window,
+        HKV=num_kv_heads, HQ=hq, D=HEAD_DIM, WINDOW=window, RING=bool(cache_ring),
         BM=BLOCK_M, BN=BLOCK_N,
         num_warps=cfg["num_warps"], num_stages=cfg["num_stages"])
     _note("attn_prefill", h)

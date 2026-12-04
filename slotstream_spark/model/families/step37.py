@@ -10,11 +10,15 @@ artifact (`familias-step-h3-pack.md`).  Facts the spec freezes that used to be s
   (0, 4, ..., 44 -> 12 full layers, the last model layer included), everything else is
   sliding with window 512.  Full layers use 64 query heads, sliding layers 96; both share
   8 KV groups and head_dim 128, and both carry the per-head attention gate (`g_proj`).
-- RoPE differs per type: full = theta 5,000,000 with partial rotation 0.5 and llama3
-  scaling (factor 2.0, original 131,072, low 1.0, high 32.0); sliding = theta 10,000,
-  full rotation, no scaling (`yarn_only_types`).
-- Router: sigmoid in fp32 with per-expert bias, top-8, renormalised weights, scaling 3.0,
-  and expert-weight normalisation (`norm_expert_weight`).
+- RoPE: full = theta 5,000,000 with partial rotation 0.5 and llama3 scaling (factor 2.0,
+  original 131,072, low 1.0, high 32.0); sliding = theta 10,000, full rotation, WITH the
+  same llama3 scaling (verified against the official Step3p7RotaryEmbedding: the sliding
+  inv_freq is the llama3-smoothed theta-10000 table - ratio 0.736 in the mid band - even
+  though the yarn_only_types code path reads as if sliding were un-scaled).
+- Router (the official `router_bias_func`, the `use_moe_router_bias` path): sigmoid of the
+  gate logits in fp32, SELECTION by (probability + bias) - the per-expert bias rides on the
+  probability, never on the logits - then the selected raw probabilities are renormalised
+  over the top-8 only (no normalisation over all experts) and scaled by 3.0.
 - SwiGLU clamps are layer-dependent: 7.0 on expert MLPs and 16.0 on the shared expert,
   but only in model layers 43 and 44.
 - Weight policy (DM7_3): residents 8-bit g64, routed experts 6-bit g64, RMSNorm weights

@@ -8,8 +8,8 @@ Conventions are the official `modeling_step3p7.py` ones, frozen in the spec:
   that set a limit (43/44: 7.0 routed, 16.0 shared);
 - the decoder layer adds the shared expert and the routed sum, both fed the SAME post-attention
   normed states: `ffn = moe(x) + shared(x)`;
-- the router takes sigmoid in full precision, normalizes over all experts, selects top-8, renorm
-  alizes the selection and scales by 3.0.
+- the router takes sigmoid in full precision, selects top-8 by (probability + bias), renormaliz
+  es the selection (no all-expert normalisation) and scales by 3.0.
 
 Everything takes and returns float64 numpy arrays. The routed sum runs in router rank order; the
 official loop accumulates by expert id through `index_add_` whose order is unspecified - in fp64
@@ -93,14 +93,16 @@ def mlp(x64: np.ndarray, w64: dict, limit: float = 0.0) -> np.ndarray:
 
 def router_weights(x64: np.ndarray, wr64: np.ndarray, bias64: np.ndarray,
                    top_k: int = STEP37.top_k, scaling: float = STEP37.router_scaling) -> tuple:
-    """fp64 sigmoid routing: normalize over all experts, top-8 (stable on ties), renormalize,
-    scale. Returns (int64 indices [top_k], float64 weights [top_k])."""
-    logits = np.asarray(wr64, dtype=np.float64) @ x64 + np.asarray(bias64, dtype=np.float64)
+    """fp64 mirror of the official `router_bias_func`: sigmoid of the gate logits, SELECTION
+    by (probability + bias), weights = the selected raw probabilities renormalised over the
+    top-k (no all-expert normalisation) and scaled. Stable ordering on ties keeps the scan
+    order deterministic. Returns (int64 indices [top_k], float64 weights [top_k])."""
+    logits = np.asarray(wr64, dtype=np.float64) @ x64
     p = 1.0 / (1.0 + np.exp(-logits))
-    p = p / p.sum()
-    idx = np.argsort(-p, kind="stable")[:top_k]
+    sel = p + np.asarray(bias64, dtype=np.float64)
+    idx = np.argsort(-sel, kind="stable")[:top_k]
     w = p[idx]
-    w = w / w.sum() * scaling
+    w = w / (w.sum() + 1e-20) * scaling
     return idx.astype(np.int64), w
 
 
@@ -118,8 +120,9 @@ def moe_ffn(x64: np.ndarray, records_w64: dict, router_w64: np.ndarray, bias64: 
 # --- attention (plan v2 step 8; the official Step3p7Attention semantics) --------------------
 # q_norm/k_norm (Gemma per-head RMSNorm, +1 convention) BEFORE rope; the attention gate is
 # PER HEAD, applied to the head's whole head_dim vector AFTER attention (sigmoid(g_proj x));
-# rope rotates the first `partial * head_dim` dims (full layers: 0.5 x 128 = 64, llama3
-# scaling, theta 5,000,000; sliding layers: full 128, theta 10,000, no scaling).
+# rope rotates the first `partial * head_dim` dims (full layers: 0.5 x 128 = 64, theta
+# 5,000,000; sliding layers: full 128, theta 10,000 - BOTH carry the llama3 scaling,
+# verified against the official rotary embedding).
 
 def unpack_codes8(words32: np.ndarray) -> np.ndarray:
     """int32 [R, K//4] resident words -> uint8 codes [R, K], one byte per element."""
