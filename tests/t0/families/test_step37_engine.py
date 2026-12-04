@@ -465,19 +465,29 @@ def test_pool_matches_clock_simulator():
 
 @pytest.mark.cuda
 def test_preflight_formula():
-    """The budget arithmetic in BYTES against hand-computed values (the review blocker:
-    the first formula counted int32 words and understated the pool by 4x, and it omitted
-    the prefill transients)."""
-    from slotstream_spark.runtime.step37_engine import preflight_need_mib
-    ttft = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192)
+    """The budget arithmetic: bytes accumulated exactly and rounded UP once, pool fully
+    committed, prefill transients included, and chunk-proportional workspaces (the second
+    review round: h_buf + out_rows at chunk 8192 alone are 1,280 MiB, more than the old
+    fixed slack)."""
+    from slotstream_spark.runtime.step37_engine import (
+        DM12_FLOOR_MIB, preflight_decide, preflight_need_mib)
+    ttft = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192, chunk=256)
     assert ttft["pool_mib"] == 4095          # 336 x 12,779,520 B
     assert ttft["full_caches_mib"] == 387    # 8257 x 49,152 B
     assert ttft["prompt_mib"] == 1120        # 8192 x (135,168 + 8,192) B
     assert ttft["transient_mib"] == 7420     # 2 x 288 records + 400 staging headroom
-    assert ttft["need_mib"] == 8200 + 70 + 4095 + 387 + 1120 + 7420 + 512 == 21804
-    dec = preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512)
+    assert ttft["workspace_mib"] == 293      # 256 x (8 x 1280 x 2 + 8 x 4096 x 4) + 256 MiB
+    assert ttft["need_mib"] == 22098         # exact byte sum, ceil-rounded once
+    big = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192, chunk=8192)
+    assert big["workspace_mib"] == 1440 and big["need_mib"] == 23245
+    dec = preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512, chunk=256)
     assert dec["pool_mib"] == 52406
-    assert dec["need_mib"] == 8200 + 70 + 52406 + 39 + 70 + 7420 + 512 == 68717
+    assert dec["need_mib"] == 69011
+    # the accept/refuse branches at the threshold, with a substituted MemAvailable
+    assert preflight_decide(ttft["need_mib"], DM12_FLOOR_MIB + ttft["need_mib"])
+    assert preflight_decide(ttft["need_mib"], DM12_FLOOR_MIB + ttft["need_mib"] + 1)
+    assert not preflight_decide(ttft["need_mib"], DM12_FLOOR_MIB + ttft["need_mib"] - 1)
+    assert not preflight_decide(100, 100)
 
 
 @pytest.mark.cuda

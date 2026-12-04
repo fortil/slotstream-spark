@@ -59,26 +59,38 @@ HIDDEN_BYTES_PER_POS = H * 2
 
 RESIDENTS_MIB = 8_200          # quantized residents + dequantized embed + rope tables
 RING_MIB = 70                  # 33 rings x 2 x [512, 8, 128] bf16
-TRANSIENT_POOL_MIB = (LAYER_POOL_BYTES * 2) // MIB   # device copy + host staging in flight
-TRANSIENT_POOL_MIB += 400      # streamed staging headroom (32-record chunks)
+DM12_FLOOR_MIB = 12_288        # the coexistence floor the tool keeps for the OS
+WORKSPACE_FIXED_BYTES = 256 * MIB   # q/k/v/att/GEMM temporaries + allocator slack
 
 
-def preflight_need_mib(pos_max: int, pool_records: int, prompt_tokens: int,
+def preflight_need_mib(pos_max: int, pool_records: int, prompt_tokens: int, chunk: int = 256,
                        residents_mib: int = RESIDENTS_MIB) -> dict:
     """Conservative peak-memory budget of one engine run in MiB (the tool's preflight
-    arithmetic). Everything counts in BYTES converted once at the end: the persistent
-    expert pool (fully committed - lazy commit is not assumed), the full-layer caches at
-    pos_max, the rings, residents, the prompt's linear sliding caches and hidden stream,
-    and one transient layer pool with its staging buffer in flight (the maximum
-    simultaneous point of prefill). The caller compares against MemAvailable minus the
-    coexistence floor."""
-    pool_mib = pool_records * RECORD_BYTES // MIB
-    full_mib = pos_max * 2 * HKV * D * 2 * len(STEP37.full_layers) // MIB
-    prompt_mib = prompt_tokens * (SLIDING_CACHES_BYTES_PER_POS + HIDDEN_BYTES_PER_POS) // MIB
-    need = residents_mib + RING_MIB + pool_mib + full_mib + prompt_mib + TRANSIENT_POOL_MIB + 512
-    return {"need_mib": need, "residents_mib": residents_mib, "ring_mib": RING_MIB,
-            "pool_mib": pool_mib, "full_caches_mib": full_mib, "prompt_mib": prompt_mib,
-            "transient_mib": TRANSIENT_POOL_MIB}
+    arithmetic). Every component is computed in BYTES, accumulated exactly and rounded UP
+    once at the end. The pool counts fully committed (lazy commit is not assumed); the
+    transient term covers one 288-record layer pool on the device with its streamed
+    staging buffer in flight; the workspace term is chunk-proportional (the fused MoE
+    buffers h_buf [chunk*top_k, inter] bf16 and out_rows [chunk*top_k, H] fp32 dominate)
+    plus a fixed allowance for q/k/v/attention/GEMM temporaries. The caller compares
+    against MemAvailable minus the coexistence floor via `preflight_decide`."""
+    pool_b = pool_records * RECORD_BYTES
+    full_b = pos_max * 2 * HKV * D * 2 * len(STEP37.full_layers)
+    prompt_b = prompt_tokens * (SLIDING_CACHES_BYTES_PER_POS + HIDDEN_BYTES_PER_POS)
+    transient_b = LAYER_POOL_BYTES * 2 + 400 * MIB   # device pool + streamed staging headroom
+    workspace_b = chunk * (TOPK * INT * 2 + TOPK * H * 4) + WORKSPACE_FIXED_BYTES
+    total_b = (residents_mib * MIB + RING_MIB * MIB + pool_b + full_b + prompt_b
+               + transient_b + workspace_b + 512 * MIB)
+    need_mib = -(-total_b // MIB)   # ceil: one conservative rounding of the exact sum
+    return {"need_mib": need_mib, "residents_mib": residents_mib, "ring_mib": RING_MIB,
+            "pool_mib": pool_b // MIB, "full_caches_mib": full_b // MIB,
+            "prompt_mib": prompt_b // MIB, "transient_mib": transient_b // MIB,
+            "workspace_mib": workspace_b // MIB, "total_bytes": total_b}
+
+
+def preflight_decide(need_mib: int, free_mib: int, floor_mib: int = DM12_FLOOR_MIB) -> bool:
+    """True iff free memory minus the coexistence floor covers the budget. Split out so
+    the accept/refuse branches are testable without touching /proc/meminfo."""
+    return free_mib - floor_mib >= need_mib
 
 
 def _dequant_embed(loader, device):

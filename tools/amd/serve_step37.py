@@ -27,11 +27,10 @@ import torch
 from tokenizers import Tokenizer
 
 from slotstream_spark.model.families import STEP37
-from slotstream_spark.runtime.step37_engine import (RECORD_BYTES, Step37Engine,
-                                                    preflight_need_mib)
+from slotstream_spark.runtime.step37_engine import (
+    DM12_FLOOR_MIB, RECORD_BYTES, Step37Engine, preflight_decide, preflight_need_mib)
 
 MIB = 2 ** 20
-OS_FLOOR_MIB = 12_288          # the DM12 host floor (12 GiB)
 
 
 def _free_mem_mib() -> int:
@@ -42,21 +41,24 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
-def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int) -> dict:
-    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens)
+def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int,
+               chunk: int) -> dict:
+    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk)
     free = _free_mem_mib()
-    ok = free - OS_FLOOR_MIB >= parts["need_mib"]
+    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB)
     line = (f"preflight[{mode}]: need {parts['need_mib']} MiB (residents "
             f"{parts['residents_mib']} + pool {pool_records} x {RECORD_BYTES // MIB} MiB "
             f"+ full caches {parts['full_caches_mib']} + prompt {parts['prompt_mib']} + "
-            f"transient layer pool/staging {parts['transient_mib']} + rings "
-            f"{parts['ring_mib']} + slack 512) vs free {free} MiB - {OS_FLOOR_MIB} floor "
-            f"-> {'OK' if ok else 'REFUSED'}")
+            f"transient layer pool/staging {parts['transient_mib']} + chunk workspaces "
+            f"{parts['workspace_mib']} + rings {parts['ring_mib']} + slack 512, exact "
+            f"bytes ceil-rounded) vs free {free} MiB - {DM12_FLOOR_MIB} floor -> "
+            f"{'OK' if ok else 'REFUSED'}")
     print(line, flush=True)
     if not ok:
         raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max / "
-                         "--prompt-tokens or free the host (DM12 keeps a 12 GiB OS floor)")
-    return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": OS_FLOOR_MIB,
+                         "--prompt-tokens / --chunk or free the host (DM12 keeps a "
+                         "12 GiB OS floor)")
+    return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": DM12_FLOOR_MIB,
             "parts": parts}
 
 
@@ -84,7 +86,7 @@ def run(args):
     pool_records = args.pool_records
     if pool_records is None:
         pool_records = {"ttft": 336, "smoke": 1024, "decode": 4300}[args.mode]
-    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens)
+    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens, args.chunk)
     t0 = time.perf_counter()
     engine = Step37Engine.from_artifact(str(args.artifact), pool_records=pool_records,
                                         pos_max=pos_max)
