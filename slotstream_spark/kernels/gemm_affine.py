@@ -43,6 +43,33 @@ def _gemm_affine4(x_ptr, q_ptr, s_ptr, b_ptr, out_ptr, M, N, K,
 
 
 @triton.jit
+def _gemm_affine8(x_ptr, q_ptr, s_ptr, b_ptr, out_ptr, M, N, K,
+                  GS: tl.constexpr, BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
+    """8-bit affine GEMM: one byte per element, the STEP37 resident shape. Same structure and
+    K order as the 4-bit kernel, so M-invariance holds the same way."""
+    pid_n = tl.program_id(0)
+    pid_m = tl.program_id(1)
+    offs_m = pid_m * BM + tl.arange(0, BM)
+    offs_n = pid_n * BN + tl.arange(0, BN)
+    mm = offs_m < M
+    nm = offs_n < N
+    acc = tl.zeros((BM, BN), dtype=tl.float32)
+    for k0 in range(0, K, BK):
+        kk = k0 + tl.arange(0, BK)
+        a = tl.load(x_ptr + offs_m[:, None].to(tl.int64) * K + kk[None, :], mask=mm[:, None], other=0.0)
+        qv = tl.load(q_ptr + offs_n[None, :].to(tl.int64) * K + kk[:, None],
+                     mask=nm[None, :], other=0).to(tl.float32)
+        g = kk // GS
+        sc = tl.load(s_ptr + offs_n[None, :].to(tl.int64) * (K // GS) + g[:, None],
+                     mask=nm[None, :], other=0.0).to(tl.float32)
+        bi = tl.load(b_ptr + offs_n[None, :].to(tl.int64) * (K // GS) + g[:, None],
+                     mask=nm[None, :], other=0.0).to(tl.float32)
+        w = (qv * sc + bi).to(tl.bfloat16)
+        acc = tl.dot(a, w, acc=acc)
+    tl.store(out_ptr + offs_m[:, None].to(tl.int64) * N + offs_n[None, :], acc, mask=mm[:, None] & nm[None, :])
+
+
+@triton.jit
 def _gemm_dense(x_ptr, w_ptr, out_ptr, M, N, K, BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr):
     pid_n = tl.program_id(0)
     pid_m = tl.program_id(1)
@@ -65,9 +92,9 @@ def gemm(x: torch.Tensor, w, out: torch.Tensor | None = None, cfg: dict | None =
         raise ValueError("x must be a contiguous 2-D bf16 tensor")
     m, k = x.shape
     if isinstance(w, AffineWeight):
-        if w.bits != 4:
-            raise ValueError(f"gemm supports 4-bit affine weights only, got bits={w.bits}")
-        n, bits = w.n, 4
+        if w.bits not in (4, 8):
+            raise ValueError(f"gemm supports 4-bit and 8-bit affine weights, got bits={w.bits}")
+        n, bits = w.n, w.bits
     elif isinstance(w, DenseWeight):
         n, bits = w.n, 16
     else:
@@ -89,10 +116,14 @@ def gemm(x: torch.Tensor, w, out: torch.Tensor | None = None, cfg: dict | None =
     if bits == 16:
         h = _gemm_dense[grid](x, w.w, out, m, n, k, BM=bm, BN=bn, BK=bk, **kw)
         _note("gemm_dense", h)
-    else:
+    elif bits == 4:
         h = _gemm_affine4[grid](x, w.q.view(torch.uint8), w.s, w.b, out, m, n, k,
                                 GS=w.gs, BM=bm, BN=bn, BK=bk, **kw)
         _note("gemm_affine4", h)
+    else:
+        h = _gemm_affine8[grid](x, w.q.view(torch.uint8), w.s, w.b, out, m, n, k,
+                                GS=w.gs, BM=bm, BN=bn, BK=bk, **kw)
+        _note("gemm_affine8", h)
     STATS["calls"] += 1
     STATS["rows"] += m
     return out

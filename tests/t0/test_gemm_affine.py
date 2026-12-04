@@ -66,7 +66,8 @@ def _relerr_(y, ref):
     return ((y.double() - ref).norm() / ref.norm()).item()
 
 
-ROW_SHAPES = [(10240, 2560, 4), (2560, 6144, 4), (10240, 320, 4), (512, 2560, 16)]
+ROW_SHAPES = [(10240, 2560, 4), (2560, 6144, 4), (10240, 320, 4), (512, 2560, 16),
+              (2560, 2560, 8), (10240, 4096, 8)]  # the 8-bit entries cover the STEP37 resident shape
 
 
 def _weight(n, k, bits):
@@ -100,9 +101,10 @@ def test_errors():
         gemm(_x(4, 2560, seed=1, dtype=torch.float32), w)
     with pytest.raises(ValueError):
         gemm(_x(4, 2048, seed=1), w)
-    w8 = _affine(256, 256, 8, 64, seed=2)
+    # 6-bit is decode-only (the routed experts go through the MoE kernels), not a GEMM shape
+    w6 = _affine(256, 256, 6, 64, seed=2)
     with pytest.raises(ValueError):
-        gemm(_x(4, 256, seed=1), w8)
+        gemm(_x(4, 256, seed=1), w6)
 
 
 def test_out_is_validated_and_written():
