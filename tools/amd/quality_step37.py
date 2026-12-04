@@ -119,7 +119,7 @@ def _layer_chunk(x, r, kcache, vcache, pos0, kind, cos, sin, pool, limits, trace
         return (x.float() + gemm(h, r["mlp_down_proj"])).to(torch.bfloat16)
     ids, wt = ops.router_top8_batch(normed2, r["router"], r["router_bias"])
     if traces_out is not None:
-        traces_out[:] = ids.to(torch.int16)
+        traces_out[:] = ids.to(torch.int16).cpu().numpy()
     slots = ids.reshape(-1).contiguous()
     row_token = torch.arange(t_len, dtype=torch.int32, device="cuda").repeat_interleave(TOPK)
     h_buf = torch.empty(t_len * TOPK, STEP37.moe_intermediate, dtype=torch.bfloat16,

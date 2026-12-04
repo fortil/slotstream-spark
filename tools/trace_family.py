@@ -96,10 +96,11 @@ def agent_rows() -> list[str]:
     """The S0.7 probe's official-template tool prompts with their tool_call blocks."""
     from transformers import AutoTokenizer
     import s07_tool_probe as s07
-    tok = AutoTokenizer.from_pretrained("/models/step-3.7-flash-bf16")
+    tok = AutoTokenizer.from_pretrained("/models/step-3.7-flash-bf16", trust_remote_code=True)
     rows = []
     for fn, ask, params in s07.TOOL_DOMAINS:
-        prompt_text = tok.apply_chat_template({"role": "user", "content": ask}, tools=[s07.SCHEMAS[fn]],
+        messages = [{"role": "user", "content": ask}]
+        prompt_text = tok.apply_chat_template(messages, tools=[s07.SCHEMAS[fn]],
                                               tokenize=False, add_generation_prompt=True)
         rows.append(prompt_text + s07.build_block(fn, params))
     return rows

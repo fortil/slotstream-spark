@@ -1,0 +1,70 @@
+{
+ "layers": 42,
+ "traces": 3,
+ "accesses": 21331968,
+ "curve": [
+  {
+   "experts_per_layer": 13,
+   "records": 546,
+   "lru": 0.43587,
+   "clock": 0.447155
+  },
+  {
+   "experts_per_layer": 30,
+   "records": 1260,
+   "lru": 0.616529,
+   "clock": 0.623803
+  },
+  {
+   "experts_per_layer": 48,
+   "records": 2016,
+   "lru": 0.717095,
+   "clock": 0.722982
+  },
+  {
+   "experts_per_layer": 81,
+   "records": 3402,
+   "lru": 0.833468,
+   "clock": 0.836799
+  },
+  {
+   "experts_per_layer": 105,
+   "records": 4410,
+   "lru": 0.886721,
+   "clock": 0.889096
+  },
+  {
+   "experts_per_layer": 150,
+   "records": 6300,
+   "lru": 0.949162,
+   "clock": 0.950132
+  },
+  {
+   "experts_per_layer": 200,
+   "records": 8400,
+   "lru": 0.983998,
+   "clock": 0.984497
+  },
+  {
+   "experts_per_layer": 300,
+   "records": 12600,
+   "lru": 0.999434,
+   "clock": 0.999434
+  },
+  {
+   "experts_per_layer": 396,
+   "records": 16632,
+   "lru": 0.999434,
+   "clock": 0.999434
+  },
+  {
+   "experts_per_layer": 512,
+   "records": 21504,
+   "lru": 0.999434,
+   "clock": 0.999434
+  }
+ ],
+ "device": "gfx1151 (AMD Radeon iGPU, Strix Halo UMA, HIP runtime)",
+ "source": "trace-family capture of plan-hip step 10 (record familias-step-h3-workloads.md): 16x2048 WikiText-2 + site-packages code + S0.7 agent prompts through the engine kernels, CLOCK/LRU over trace-*.npz",
+ "notes": "config_for the decode performance model; the pool is global across the 42 MoE layers (N experts/layer means N*42 records)"
+}
