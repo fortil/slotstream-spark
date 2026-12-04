@@ -126,3 +126,49 @@ class Ledger:
 
     def expected_peak_bytes(self, chunks):
         return self.fixed_bytes() + self.pool_bytes(chunks)
+
+
+class SpecLedger:
+    """Spec-driven ledger for a packed Mix B artifact (Step-3.7 DM7_3; plan v2 step 4).
+
+    Terms, all integer bytes: the residents file on disk, the sliding-window KV ring (fixed),
+    the full-attention KV that scales with the serving window, the runtime/activation design
+    term, and the OS cushion the plan must never eat.  The expert pool is whole 1 GiB chunks
+    on top; `plan_chunks(available)` floors the whole-chunk count so the cushion always
+    survives (61 chunks at 86.4 GiB does not fit; 60 chunks of 84 records do).
+    """
+
+    KV_BYTES_PER_POSITION = 8 * 128 * 2 * 2      # kv_groups x head_dim x (K + V) x bf16
+    RUNTIME_BYTES = 6 * 1024**3                  # DM7_2 design term: runtime + activations
+    MARGIN_BYTES = 12 * 1024**3                  # the Scenario C OS cushion
+
+    def __init__(self, spec, residents_bytes=None, window=None, runtime_bytes=None, margin_bytes=None):
+        if spec.rmsnorm_convention != "official_plus_one":
+            raise ValueError(f"unsupported RMSNorm convention {spec.rmsnorm_convention!r}")
+        if spec.experts_bits != 6 or spec.residents_bits != 8:
+            raise ValueError("SpecLedger is defined for the Mix B policy (8-bit residents, 6-bit experts)")
+        self.spec = spec
+        self.window = int(window) if window is not None else spec.serving_window
+        if self.window > spec.max_positions:
+            raise ValueError(f"window {self.window} exceeds the model's {spec.max_positions}")
+        # The artifact file (7,121,969,632 B) over the pure parameter math (6.702B * 1.0625 B);
+        # the difference is safetensors framing and is what the loader will actually map.
+        self.residents = int(residents_bytes) if residents_bytes is not None else 7_121_969_632
+        self.kv_per_position = self.KV_BYTES_PER_POSITION
+        self.kv_ring = len(spec.sliding_layers) * spec.sliding_window * self.kv_per_position
+        self.kv_window = len(spec.full_layers) * self.kv_per_position * self.window
+        self.runtime = int(runtime_bytes) if runtime_bytes is not None else self.RUNTIME_BYTES
+        self.margin = int(margin_bytes) if margin_bytes is not None else self.MARGIN_BYTES
+
+    def terms(self):
+        return {"residents": self.residents, "kv_ring": self.kv_ring, "kv_window": self.kv_window,
+                "runtime": self.runtime, "margin": self.margin}
+
+    def fixed_bytes(self):
+        return sum(self.terms().values())
+
+    def plan_chunks(self, available_bytes):
+        return max(0, (int(available_bytes) - self.fixed_bytes()) // (1 << 30))
+
+    def expected_peak_bytes(self, chunks):
+        return self.fixed_bytes() + int(chunks) * (1 << 30)

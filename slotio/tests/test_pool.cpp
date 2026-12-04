@@ -1,4 +1,8 @@
+#include <algorithm>
+#include <cerrno>
 #include <cstring>
+#include <sys/mman.h>
+#include <vector>
 
 #include "doctest.h"
 #include "slotio/pool.hpp"
@@ -67,6 +71,50 @@ TEST_CASE("shrinking unmaps the slots that go away and keeps the others") {
   CHECK(p.map_host()[77] == -1);
   CHECK(p.slot_ptr_host()[900] == 0);
   CHECK(p.chunks() == 2);
+}
+
+TEST_CASE("the VMM window maps real chunks, keeps addresses stable, and takes a zero alignment") {
+  // pool.cpp calls cuMemAddressReserve with alignment 0, the driver's "pick the default" value;
+  // this case is what keeps that call from dividing by zero in the portable shim (cpu backend
+  // exercises the same mmap window path, no GPU needed).
+  PoolConfig c = small_cfg();
+  c.max_slots = 1200;
+  Pool p(MemType::VmmHostNuma, c);
+  p.resize_slots(624);
+  CHECK(p.chunks() == 2);
+  std::memset(p.slot_host(7), 0x5a, 4096);
+  uint8_t* s7 = p.slot_host(7);
+  uint8_t* s0 = p.slot_host(0);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+  CHECK(reinterpret_cast<uintptr_t>(s0) % (2ull << 20) == 0);  // the window honors the 2 MiB default
+  uint64_t dev7 = p.slot_dev(7);
+  CHECK(dev7 == reinterpret_cast<uint64_t>(s7));               // UMA: device pointer is the host VA
+  CHECK(p.slot_dev(0) == reinterpret_cast<uint64_t>(s0));
+  p.resize_slots(1200);  // grows in place: the old chunk address never moves
+  CHECK(p.chunks() == 4);
+  CHECK(p.slot_host(7) == s7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+  p.resize_slots(500);  // shrink frees whole chunks behind the window
+  CHECK(p.chunks() == 2);
+  CHECK(p.slot_host(7) == s7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
+  // deterministic probe of the shrink hole: chunk 2 (base s0 + 2 * 2 MiB) was released, and
+  // un-mapping must have re-guarded it PROT_NONE inside the window, so a MAP_FIXED_NOREPLACE
+  // mapping at that exact address must fail with EEXIST. With the old munmap bug the mapping
+  // would land in the hole and a later grow would silently overwrite it.
+  uint8_t* hole = s0 + 2 * (2ull << 20);
+  void* probe = mmap(hole, 2 << 20, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+  if (probe != MAP_FAILED) {
+    munmap(probe, 2 << 20);  // clean up before failing: doctest's FAIL aborts via exception
+    FAIL("shrink left a real hole in the VMM window: MAP_FIXED_NOREPLACE landed at the freed chunk");
+  } else {
+    REQUIRE(errno == EEXIST);
+  }
+  p.resize_slots(1200);
+  CHECK(p.chunks() == 4);
+  CHECK(p.slot_host(7) == s7);
+  CHECK(p.slot_host(7)[123] == 0x5a);
 }
 
 TEST_CASE("CLOCK gives second chances and throws Exhausted when everything is pinned") {

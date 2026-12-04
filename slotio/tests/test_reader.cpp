@@ -123,12 +123,57 @@ TEST_CASE("Demand submitted after 100 Sweep jobs finishes first") {
   r.set_paused(false);
   BatchResult rd = r.join(bd);
   CHECK(rd.ok);
-  // 1 lane: when the Demand batch is done at most the one job that was already dispatched finished before it
-  CHECK(r.stats().jobs <= 2);
+  // 1 lane, cap 1: nothing dispatches while paused, so the demand job is exactly job #1 of the reader
+  CHECK(rd.jobs_done_total == 1);
   BatchResult rs = r.join(bs);
   CHECK(rs.ok);
   CHECK(rd.last_copy_done_ns < rs.last_copy_done_ns);
   CHECK(std::memcmp(d.data(), tf.bytes.data() + 5 * kRec, kRec) == 0);
+}
+
+TEST_CASE("a fully failed batch reports the reader-wide count, not its own zero successes") {
+  // this is the case that separates the completion-time snapshot from the old last-success
+  // snapshot: the old code never updated jobs_at_done for a zero-success batch and reported 0
+  TmpFile tf("t_reader_zerobatch.bin");
+  File f = File::open_direct(tf.path);
+  Reader::Config c;
+  c.lanes = 1;
+  c.total_cap = 1;
+  Reader r(c);
+  std::vector<uint8_t> out(2 * kRec);
+  std::vector<Job> ok;
+  for (int i = 0; i < 2; ++i) ok.push_back({&f, uint64_t(i) * kRec, kRec, out.data() + size_t(i) * kRec, Priority::Demand});
+  CHECK(r.join(r.submit(ok.data(), ok.size())).ok);
+  CHECK(r.stats().jobs == 2);
+  auto flt = std::make_shared<ReadFault>(0);  // the next batch fails on its first job
+  r.set_fault(flt);
+  uint8_t d[kRec];
+  Job bad{&f, 2 * kRec, kRec, d, Priority::Demand};
+  BatchResult res = r.join(r.submit(&bad, 1));
+  CHECK_FALSE(res.ok);
+  CHECK(res.jobs_done_total == 2);  // the reader-wide count at completion, not this batch's 0
+  CHECK(res.bytes == 0);
+}
+
+TEST_CASE("jobs_done_total is frozen at completion even when the tail job skips") {
+  // the fault fires on the second job: the third skips, so the last success came earlier -
+  // the snapshot must still be taken when remaining hits zero, not at the last success
+  TmpFile tf("t_reader_tailcnt.bin");
+  File f = File::open_direct(tf.path);
+  Reader::Config c;
+  c.lanes = 1;
+  c.total_cap = 1;
+  Reader r(c);
+  auto flt = std::make_shared<ReadFault>(1);
+  r.set_fault(flt);
+  std::vector<uint8_t> out(3 * kRec);
+  std::vector<Job> jobs;
+  for (int i = 0; i < 3; ++i) jobs.push_back({&f, uint64_t(i) * kRec, kRec, out.data() + size_t(i) * kRec, Priority::Demand});
+  BatchResult res = r.join(r.submit(jobs.data(), jobs.size()));
+  CHECK_FALSE(res.ok);
+  CHECK(res.err == EIO);
+  CHECK(res.jobs_done_total == 1);  // only the first job succeeded
+  CHECK(res.bytes == 0);            // never partial
 }
 
 TEST_CASE("a fault after 37 jobs fails the join, fires once, the next batch succeeds") {

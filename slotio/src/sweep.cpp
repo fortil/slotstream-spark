@@ -1,6 +1,6 @@
 #include "slotio/sweep.hpp"
 
-#include <cuda.h>
+#include "slotio/gpualloc.hpp"
 #include <errno.h>
 
 #include <cstdio>
@@ -31,6 +31,7 @@ const char* mem_name(MemType t) {
 
 Staging::Staging(MemType type, int groups, int records, uint64_t record_bytes)
     : type_(type), groups_(groups), records_(records), rec_(record_bytes) {
+  sio::gpualloc::init();
   if (groups < 1 || records < 1 || record_bytes == 0) throw std::invalid_argument("bad staging geometry");
   const uint64_t n = bytes();
   mapped_ = n;

@@ -21,4 +21,6 @@ addopts = "-m 'not gate' --strict-markers -p no:cacheprovider"
 markers = [
     "gate: needs model weights on the Spark; run under deploy/guard.sh",
     "cuda: needs a CUDA GPU",
+    "hip: needs the ROCm/HIP runtime and an AMD GPU (AMD container)",
+    "ref_cpu: runs the CPU reference model (slow, deterministic)",
 ]

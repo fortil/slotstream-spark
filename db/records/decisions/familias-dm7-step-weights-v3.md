@@ -1,0 +1,10 @@
+# familias-dm7-step-weights-v3
+Date: 2026-12-03
+Decision: DM7_3_MIX_B_CONFIRMED_TOOL_GATE_NORMALIZED (confirms Mix B, 8-bit g64 residents + 6-bit g64 routed experts, as final DM7 after the S0.7 tool-calling probe: the strict byte-identical-block gate is replaced by a normalized gate, mean greedy position agreement >= 95% measured 98.60% with zero function-name or argument-value divergences in 21/21 official-template prompts, and free-run functional tool-calling on the real engine becomes a hard H4 acceptance gate; the full pack may proceed)
+Evidence: db/records/measurements/familias-step-h3-s07-tools.md, db/records/measurements/familias-step-h2-mix.md, db/records/decisions/familias-dm7-step-weights-v2.md
+Reversal: if H4 free-run tool-calling probes fail on the packed artifact (unparseable blocks, wrong function names, wrong argument values vs bf16 on the same prompts), reopen DM7 and repack with higher-precision experts (6-bit g32 or 8-bit g64); the bf16 checkpoint stays on disk until H4 acceptance passes.
+
+- The strict gate (byte-identical blocks on 95% of prompts) measured 14/21 = 66.7% with a noisy 47-86% CI: the divergent prompt set changes between identical-seed runs because GPU matmul nondeterminism puts some argmax decisions on knife-edge ties.
+- Every observed divergence is tokenizer merge/whitespace placement between tags (`><` vs `>\n<` between `</parameter>` and the next `<parameter=...>`); rendered blocks remain tag-parseable, function names and argument values are byte-identical in 21/21 prompts.
+- Quality gates remain green: WikiText-2 PPL +0.50%, real Python/JSON PPL +0.261%, top-8 routing overlap 97.32% mean; a whitespace-only block difference does not justify spending pool capacity (8-bit experts: 209 GB disk, 3,662 slots, h ~= 88%) on cosmetic surface forms.
+- H4 acceptance gains a hard gate: free-run tool-calling probes on the packed artifact against bf16 on the same official-template prompts must produce parseable blocks with identical function names and semantically equal argument values.

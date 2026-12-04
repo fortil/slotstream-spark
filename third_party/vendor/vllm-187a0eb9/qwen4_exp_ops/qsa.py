@@ -30,6 +30,15 @@ def _is_sm90() -> bool:
     return current_platform.get_device_capability() == (9, 0)
 
 
+@lru_cache(maxsize=1)
+def _is_hip() -> bool:
+    """True on the ROCm/HIP runtime (AMD iGPU, gfx1151). The 64 KiB shared-memory ceiling is
+    hard there: the two-stage pipeline of the main kernel compiles to 65,792 B and fails
+    OutOfResources. One stage changes pipelining only, not the math, so selection and numerics
+    are untouched for the CUDA paths this file was tuned on."""
+    return bool(getattr(torch.version, "hip", None))
+
+
 @triton.jit(do_not_specialize=["num_rows", "num_requests"])
 def _qsa_sparse_paged_gqa_splitk_kernel(
     q_ptr,
@@ -735,7 +744,7 @@ def qsa_sparse_paged_attention(
         BLOCK_N=block_n,
         IS_FP8=is_fp8,
         num_warps=partial_warps,
-        num_stages=2,
+        num_stages=1 if _is_hip() else 2,
     )
     if num_splits == 1:
         return out
@@ -878,7 +887,7 @@ def warmup_qsa_sparse_paged_attention(
             BLOCK_N=block_n,
             IS_FP8=is_fp8,
             num_warps=warps,
-            num_stages=2,
+            num_stages=1 if _is_hip() else 2,
             grid=(num_rows, num_kv_heads, num_splits),
         )
         if num_splits > 1:

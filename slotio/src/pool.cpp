@@ -1,6 +1,10 @@
-#include <cuda.h>
+#include "slotio/gpualloc.hpp"
 #include <errno.h>
 #include <sys/mman.h>
+
+#ifndef MADV_HUGEPAGE
+#define MADV_HUGEPAGE 14  // best effort; ignored where unsupported
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -27,7 +31,9 @@ void cu_check(CUresult r, const char* what) {
 constexpr uint64_t kHuge = 2ull << 20;
 }  // namespace
 
-Pool::Pool(MemType type, const PoolConfig& cfg) : type_(type), cfg_(cfg), owner_(cfg.max_slots, -1) {
+Pool::Pool(MemType type, const PoolConfig& cfg)
+    : type_(type), cfg_(cfg), owner_(cfg.max_slots, -1) {
+  sio::gpualloc::init();
   if (static_cast<uint64_t>(cfg_.slots_per_chunk) * cfg_.record_bytes > cfg_.chunk_bytes)
     throw std::invalid_argument("slots_per_chunk * record_bytes exceeds chunk_bytes");
   const size_t map_bytes = map_len() * sizeof(int32_t);
@@ -202,8 +208,12 @@ void Pool::resize_slots(int n) {
   const int need = (n + cfg_.slots_per_chunk - 1) / cfg_.slots_per_chunk;
   if (n >= slots_) {
     int64_t t0 = now_ns();
-    for (int c = chunks_; c < need; ++c) alloc_chunk(c);
-    chunks_ = std::max(chunks_, need);
+    // chunks_ advances per chunk so a mid-grow failure leaves every allocated chunk reachable
+    // by the destructor and by a retrying resize
+    for (int c = chunks_; c < need; ++c) {
+      alloc_chunk(c);
+      chunks_ = c + 1;
+    }
     for (int s = slots_; s < n; ++s) slot_ptr_[s] = slot_dev(s);
     slots_ = n;
     st_.alloc_ns += static_cast<uint64_t>(now_ns() - t0);

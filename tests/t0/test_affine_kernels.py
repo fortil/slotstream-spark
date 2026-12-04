@@ -71,16 +71,25 @@ def test_dense_bf16(n, k):
         assert torch.equal(gemv(x[r:r + 1], DenseWeight(wt))[0], y[r])
 
 
+def _active_table_path():
+    """The frozen table of the device actually selected (gb10 default, gfx1151 on AMD)."""
+    return tuning.AMD_TABLE_PATH if tuning.device_key() == "gfx1151" else tuning.TABLE_PATH
+
+
+def _active_smem_limit():
+    return tuning.AMD_SMEM_LIMIT if tuning.device_key() == "gfx1151" else SMEM_LIMIT
+
+
 def _table_shapes():
     import json
-    return [tuple(int(v) for v in key.split("x")) for key in json.loads(tuning.TABLE_PATH.read_text())["shapes"]]
+    return [tuple(int(v) for v in key.split("x")) for key in json.loads(_active_table_path().read_text())["shapes"]]
 
 
 @pytest.mark.parametrize("n,k,bits,gs", _table_shapes())
 def test_frozen_table_shapes(n, k, bits, gs):
     """Every shape of tuning_gb10.json: the frozen config is valid, exact, row-invariant and within smem."""
     cfg = tuning.config_for(n, k, bits, gs)
-    assert cfg == json.loads(tuning.TABLE_PATH.read_text())["shapes"][tuning.shape_key(n, k, bits, gs)]["config"]
+    assert cfg == json.loads(_active_table_path().read_text())["shapes"][tuning.shape_key(n, k, bits, gs)]["config"]
     m = min(n, 4096)
     if bits == 16:
         g = torch.Generator(device="cuda").manual_seed(n)
@@ -97,7 +106,7 @@ def test_frozen_table_shapes(n, k, bits, gs):
     assert _relerr(y[:, :m], ref) <= 1e-4
     for r in range(3):
         assert torch.equal(gemv(x[r:r + 1], w)[0], y[r])
-    assert gemv_affine.SHARED_BYTES[name] <= SMEM_LIMIT
+    assert gemv_affine.SHARED_BYTES[name] <= _active_smem_limit()
 
 
 @pytest.mark.parametrize("n,k", [(10240, 2560), (10240, 320)])

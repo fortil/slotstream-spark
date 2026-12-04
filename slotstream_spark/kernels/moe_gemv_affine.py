@@ -131,11 +131,12 @@ def moe_decode(x, expert_ids, weights, layer: int, map_t, slot_ptr_t, h_buf, o_b
     if c["bk"] % 64 or c["bkd"] % 64:
         raise ValueError("bk and bkd must be multiples of 64")
     n = r * TOPK
+    gate_up_kwargs = {} if "num_stages" not in c else {"num_stages": c["num_stages"]}
     hd = _gate_up[(INTER // c["bn"], n)](x, expert_ids, map_t, slot_ptr_t, h_buf, layer,
                                     O_GW=O_GATE_W, O_GS=O_GATE_S, O_GB=O_GATE_B,
                                     O_UW=O_UP_W, O_US=O_UP_S, O_UB=O_UP_B,
                                     HIDDEN=HID, INT=INTER, TK=TOPK, BN=c["bn"], BK=c["bk"], KITER=-(-HID // c["bk"]),
-                                    num_warps=c["num_warps"])
+                                    num_warps=c["num_warps"], **gate_up_kwargs)
     _note("moe_gate_up", hd)
     hd = _down[(HID // c["br"], n)](h_buf, expert_ids, weights, map_t, slot_ptr_t, o_buf, layer,
                                O_DW=O_DOWN_W, O_DS=O_DOWN_S, O_DB=O_DOWN_B,
@@ -145,3 +146,106 @@ def moe_decode(x, expert_ids, weights, layer: int, map_t, slot_ptr_t, h_buf, o_b
     hd = _rank_sum[(triton.cdiv(HID, 256), r)](o_buf, out, HIDDEN=HID, TK=TOPK, BLOCK=256)
     _note("moe_rank_sum", hd)
     return out
+
+
+# --- Mix B 6-bit routed experts (STEP37): raw pool records, offsets from the ModelSpec -------
+# Every byte offset comes from the spec's ExpertRecordLayout (nine contiguous pieces), so the
+# kernels carry no hardcoded geometry. Scales and biases travel as bf16 halves packed two per
+# int32 word (the packer's canonical layout); the kernels address them as half-words.
+
+
+def _spec_offsets(spec) -> dict:
+    """Word offsets of every record piece plus the kernel geometry, straight from the spec."""
+    rec = spec.expert_record
+    word = lambda name, kind: rec.piece(name, kind)[0] // 4
+    return {
+        "record_words": rec.bytes_total // 4,
+        "up_words": word("up", "weight"),    # gate starts at word 0; up is the projection stride
+        "down_words": word("down", "weight"),
+        "sc": {"gate": word("gate", "scales"), "up": word("up", "scales"), "down": word("down", "scales")},
+        "bi": {"gate": word("gate", "biases"), "up": word("up", "biases"), "down": word("down", "biases")},
+        "ng": {"gate": spec.hidden_size // spec.group_size, "up": spec.hidden_size // spec.group_size,
+               "down": spec.moe_intermediate // spec.group_size},
+        "words_row": spec.hidden_size * 6 // 32,   # per-row packed words for gate/up (768)
+        "words_row_down": spec.moe_intermediate * 6 // 32,  # for down (320)
+        "rows_gate_up": spec.moe_intermediate,
+        "rows_down": spec.hidden_size,
+    }
+
+
+@triton.jit
+def _moe6_proj(base_ptr, ids_ptr, x_ptr, y_ptr,
+               RECORD_WORDS: tl.constexpr, PROJ_OFF: tl.constexpr,
+               SC_OFF: tl.constexpr, BI_OFF: tl.constexpr,
+               NG: tl.constexpr, WORDS_ROW: tl.constexpr, BR: tl.constexpr, Y_STRIDE: tl.constexpr):
+    """One projection of one top-k 6-bit record straight from the pool: program (eidx, blk)
+    covers BR rows. Codes unpack with the two MLX word crossings; scales/biases are bf16
+    halves packed two per int32 word."""
+    eidx = tl.program_id(0)
+    blk = tl.program_id(1)
+    pool = base_ptr.to(tl.pointer_type(tl.int32))  # the pool arrives as a plain device address
+    eid = tl.load(ids_ptr + eidx)
+    rec = eid.to(tl.int64) * RECORD_WORDS           # record base; piece offsets are absolute
+    wbase = rec + PROJ_OFF                          # the projection's weight block
+    rows = blk * BR + tl.arange(0, BR)
+    acc = tl.zeros((BR,), tl.float32)
+    j = tl.arange(0, 64)
+    woff = (6 * j) // 32
+    shift = (6 * j) % 32
+    cross = (shift == 30) | (shift == 28)
+    wn_off = tl.where(cross, 1, 0)
+    for g in range(0, NG):
+        off = wbase + rows[:, None] * WORDS_ROW + g * 12
+        w = tl.load(pool + off + woff[None, :])
+        wn = tl.load(pool + off + woff[None, :] + wn_off[None, :])
+        v = tl.where(shift[None, :] == 30, ((w >> 30) & 3) | ((wn & 15) << 2),
+            tl.where(shift[None, :] == 28, ((w >> 28) & 15) | ((wn & 3) << 4), (w >> shift[None, :]) & 63))
+        x = tl.load(x_ptr + g * 64 + j)
+        sidx = rows[:, None] * NG + g
+        s_w = tl.load(pool + rec + SC_OFF + sidx // 2)
+        b_w = tl.load(pool + rec + BI_OFF + sidx // 2)
+        sh = (sidx % 2) * 16
+        s = ((s_w >> sh) & 0xFFFF).to(tl.uint16).to(tl.bfloat16, bitcast=True).to(tl.float32)
+        b = ((b_w >> sh) & 0xFFFF).to(tl.uint16).to(tl.bfloat16, bitcast=True).to(tl.float32)
+        deq = v.to(tl.float32) * s + b
+        acc += tl.sum(deq * x[None, :], axis=1)
+    tl.store(y_ptr + eidx * Y_STRIDE + rows, acc)  # the out view may sit inside a [k, 2, inter] buffer
+
+
+def moe6_proj(base_addr: int, expert_ids, x, out, spec, proj: str, br: int = 8, num_warps: int = 4):
+    """proj in {"gate", "up", "down"}: out[eidx, row] = W_proj(record(eid)) @ x, fp32.
+    base_addr is the pool device address; expert_ids are pool-local slot ids (int32 device)."""
+    import torch
+    import triton
+    o = _spec_offsets(spec)
+    cfg = {"gate": (o["ng"]["gate"], o["words_row"], 0, o["sc"]["gate"], o["bi"]["gate"]),
+           "up": (o["ng"]["up"], o["words_row"], o["up_words"], o["sc"]["up"], o["bi"]["up"]),
+           "down": (o["ng"]["down"], o["words_row_down"], o["down_words"], o["sc"]["down"], o["bi"]["down"])}
+    ng, words_row, proj_off, sc_off, bi_off = cfg[proj]
+    rows_total = o["rows_gate_up"] if proj in ("gate", "up") else o["rows_down"]
+    k = ng * 64  # the projection's contraction length, checked against x below
+    if x.numel() != k:
+        raise ValueError(f"{proj} takes x of K={k}, got {tuple(x.shape)}")
+    topk = expert_ids.numel()
+    if out.shape != (topk, rows_total):
+        raise ValueError(f"out must be {(topk, rows_total)}")
+    if rows_total % br:
+        raise ValueError(f"rows {rows_total} must be a multiple of br={br}")
+    h = _moe6_proj[(topk, rows_total // br)](
+        base_addr, expert_ids, x, out,
+        RECORD_WORDS=o["record_words"], PROJ_OFF=proj_off, SC_OFF=sc_off, BI_OFF=bi_off,
+        NG=ng, WORDS_ROW=words_row, BR=br, Y_STRIDE=out.stride(0), num_warps=num_warps)
+    _note(f"moe6_{proj}", h)
+    return out
+
+
+def moe6_gateup(base_addr: int, expert_ids, x, h, spec, br: int = 8, num_warps: int = 4):
+    """Gate and up together: h[e, proj, row] with proj 0 = gate, 1 = up."""
+    import torch
+    inter = spec.moe_intermediate
+    topk = expert_ids.numel()
+    if h.shape != (topk, 2, inter):
+        raise ValueError(f"h must be {(topk, 2, inter)}, got {tuple(h.shape)}")
+    for proj, idx in (("gate", 0), ("up", 1)):
+        moe6_proj(base_addr, expert_ids, x, h[:, idx, :], spec, proj, br, num_warps)
+    return h

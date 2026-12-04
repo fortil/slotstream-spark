@@ -14,6 +14,7 @@ import triton
 import triton.language as tl
 
 from . import tuning
+from .tuning import GEMV6_DEFAULT
 
 SHARED_BYTES: dict[str, int] = {}
 
@@ -36,7 +37,7 @@ class AffineWeight:
     k: int
 
     def __post_init__(self):
-        if self.bits not in (4, 8) or self.gs not in (32, 64):
+        if self.bits not in (4, 6, 8) or self.gs not in (32, 64):
             raise ValueError(f"unsupported bits={self.bits} gs={self.gs}")
         if self.k % self.gs:
             raise ValueError(f"k={self.k} not a multiple of gs={self.gs}")
@@ -62,6 +63,33 @@ class DenseWeight:
     @property
     def k(self):
         return self.w.shape[1]
+
+
+@triton.jit
+def _gemv6(w_ptr, sc_ptr, bi_ptr, x_ptr, y_ptr, NG, WORDS: tl.constexpr, BR: tl.constexpr):
+    """6-bit MLX affine GEMV (the Mix B expert shape): w int32 [N, WORDS] packed 16 elements per
+    3 words with two word crossings, x fp32 [K], scales/biases bf16 [N, NG]. One program per BR
+    rows; the accumulator runs in fp32 over groups of 64."""
+    pid = tl.program_id(0)
+    rows = pid * BR + tl.arange(0, BR)
+    acc = tl.zeros((BR,), tl.float32)
+    j = tl.arange(0, 64)
+    woff = (6 * j) // 32
+    shift = (6 * j) % 32
+    cross = (shift == 30) | (shift == 28)
+    wn_off = tl.where(cross, 1, 0)
+    for g in range(0, NG):
+        base = rows[:, None] * WORDS + g * 12
+        w = tl.load(w_ptr + base + woff[None, :])
+        wn = tl.load(w_ptr + base + woff[None, :] + wn_off[None, :])
+        v = tl.where(shift[None, :] == 30, ((w >> 30) & 3) | ((wn & 15) << 2),
+            tl.where(shift[None, :] == 28, ((w >> 28) & 15) | ((wn & 3) << 4), (w >> shift[None, :]) & 63))
+        x = tl.load(x_ptr + g * 64 + j)
+        s = tl.load(sc_ptr + rows[:, None] * NG + g).to(tl.float32)
+        b = tl.load(bi_ptr + rows[:, None] * NG + g).to(tl.float32)
+        deq = v.to(tl.float32) * s + b
+        acc += tl.sum(deq * x[None, :], axis=1)
+    tl.store(y_ptr + rows, acc)
 
 
 @triton.jit
@@ -227,6 +255,21 @@ def gemv(x: torch.Tensor, w, out: torch.Tensor | None = None, ws: torch.Tensor |
         raise TypeError("w must be AffineWeight or DenseWeight")
     if k != w.k:
         raise ValueError(f"x has K={k}, weight has K={w.k}")
+    if isinstance(w, AffineWeight) and bits == 6:
+        # the 6-bit kernel has its own shape (no split-K): one program per BR rows, K in 64-wide
+        # groups; x must be fp32
+        if x.dtype != torch.float32:
+            raise ValueError("the 6-bit GEMV takes fp32 x")
+        c6 = dict(cfg) if cfg is not None else GEMV6_DEFAULT
+        br, warps = c6["br"], c6["num_warps"]
+        if n % br:
+            raise ValueError(f"6-bit GEMV rows must be a multiple of br={br}")
+        out = torch.empty((r, n), dtype=torch.float32, device=x.device)
+        for row0 in range(0, r, 1):
+            h = _gemv6[(n // br,)](w.q, w.s, w.b, x[row0].contiguous(), out[row0], k // 64,
+                                   WORDS=k * 6 // 32, BR=br, num_warps=warps)
+            _note("gemv6", h)
+        return out
     cfg = dict(cfg) if cfg is not None else tuning.config_for(n, k, bits, gs)
     bn, bk, split = cfg["block_n"], cfg["block_k"], cfg["split_k"]
     if bits == 4 and bk % gs:

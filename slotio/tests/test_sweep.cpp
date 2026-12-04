@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <unistd.h>
 
 #include <cstdio>
@@ -63,6 +64,20 @@ struct Fixture : FileFixture {
   std::vector<uint8_t> reference(int e) { return std::vector<uint8_t>(bytes.begin() + size_t(e) * kRec, bytes.begin() + size_t(e + 1) * kRec); }
 };
 }  // namespace
+
+TEST_CASE("staging works over the VMM window and keeps its bytes across an unrelated allocation") {
+  // build/destroy smoke for Staging on the same window path as the pool (Staging itself never
+  // shrinks, so the hole-probe case lives in test_pool.cpp)
+  Staging st(MemType::VmmHostNuma, 1, 4, 4096);
+  CHECK(st.bytes() == 4 * 4096);
+  uint8_t* base = st.host(0, 0);
+  std::memset(base, 0x3c, st.bytes());
+  CHECK(reinterpret_cast<uintptr_t>(base) % (2ull << 20) == 0);
+  std::vector<uint8_t> foreign(1 << 20, 0x11);
+  CHECK(std::all_of(foreign.begin(), foreign.end(), [](uint8_t b) { return b == 0x11; }));
+  CHECK(base[0] == 0x3c);
+  CHECK(base[st.bytes() - 1] == 0x3c);
+}
 
 TEST_CASE("staging allocation is 2 x 32 records and is logged") {
   Staging st(MemType::HostMallocForTests);  // default geometry: 2 groups x 32 records x 2,764,800 B
