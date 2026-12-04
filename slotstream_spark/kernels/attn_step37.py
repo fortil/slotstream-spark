@@ -186,20 +186,25 @@ def attn_prefill(q, k_cache, v_cache, gate, out, pos0: int, *,
     0..pos0+T-1. Sliding window (window=512) masks the keys to `(pos0 + t - 512, pos0 + t]` and
     addresses them through `cache_ring`: True reads the ring row `(absolute position) % 512`
     (the DECODE cache layout - valid for one decode position at a time, NEVER for a prefill
-    chunk, whose own writes would collide with the old keys its early queries still need);
+    chunk, whose own writes would collide with the old keys its early queries still need;
+    OPT-IN ONLY - the default is the linear prefill layout);
     False (the PREFILL layout) reads the linear rows 0..pos0+T-1 of a full-history cache. Row
     layout per HF: query head h reads kv head h // (HQ // HKV)."""
-    if cache_ring is None:
-        cache_ring = window > 0
     if window not in (0, 512):
         raise ValueError("window must be 0 (contiguous prefix) or 512 (the sliding ring)")
+    if cache_ring is None:
+        cache_ring = False   # fail-closed default: the ring is opt-in, never a chunk default
     t_len, hq, d = q.shape
+    if cache_ring and not window:
+        raise ValueError("cache_ring needs window=512 (no modulo without a window)")
     if not cache_ring and window and pos0 + t_len > k_cache.shape[0]:
         raise ValueError("linear windowed read past the cache end")
     if q.dtype != torch.bfloat16 or q.dim() != 3 or d != HEAD_DIM or not q.is_contiguous():
         raise ValueError("q must be contiguous bf16 [T, HQ, 128]")
     if hq not in (64, 96) or hq % num_kv_heads:
         raise ValueError(f"HQ={hq} must be 64 or 96 and a multiple of HKV={num_kv_heads}")
+    if cache_ring and k_cache.shape[0] < window:
+        raise ValueError("the ring cache must hold at least the window rows")
     for name, c in (("k_cache", k_cache), ("v_cache", v_cache)):
         if c.dtype != torch.bfloat16 or c.dim() != 3 or c.shape[1:] != (num_kv_heads, HEAD_DIM) \
                 or not c.is_contiguous():
@@ -211,10 +216,8 @@ def attn_prefill(q, k_cache, v_cache, gate, out, pos0: int, *,
         raise ValueError("out must be contiguous fp32 [T, HQ, 128]")
     if pos0 < 0 or t_len < 1:
         raise ValueError(f"invalid pos0/t_len {pos0}/{t_len}")
-    if not window and pos0 + t_len > k_cache.shape[0]:
+    if not cache_ring and pos0 + t_len > k_cache.shape[0]:
         raise ValueError("contiguous read past the cache end")
-    if window and k_cache.shape[0] < window:
-        raise ValueError("the ring cache must hold at least the window rows")
     cfg = tuning.attn_prefill_config()
     h = _attn_prefill[(triton.cdiv(t_len, BLOCK_M), hq)](
         q, k_cache, v_cache, gate, out, pos0, t_len,

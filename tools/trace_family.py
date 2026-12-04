@@ -18,6 +18,7 @@ Run inside the slotstream-amd container, with the s07_tool_probe.py copy next to
 """
 import argparse
 import glob
+import hashlib
 import json
 import random
 import subprocess
@@ -126,6 +127,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--artifact", required=True, type=Path)
     ap.add_argument("--wikitext-dir", required=True, type=Path)
+    ap.add_argument("--out-dir", required=True, type=Path)
     ap.add_argument("--tokenizer", required=True, type=Path)
     ap.add_argument("--windows", type=int, default=16)
     ap.add_argument("--chunk", type=int, default=256)
@@ -137,8 +139,14 @@ def main():
     summary = {"regimes": {}, "physical_capacities": PHYSICAL_CAPACITIES}
     for name in args.regimes.split(","):
         name = name.strip()
+        rows_sha = "unpinned"
         if name == "wikitext":
-            rows = json.loads((args.wikitext_dir / "test_rows.json").read_text())
+            rows_file = args.wikitext_dir / "test_rows.json"
+            rows_sha = hashlib.sha256(rows_file.read_bytes()).hexdigest()
+            pin = (args.wikitext_dir / "test_rows.sha256").read_text().strip()
+            if rows_sha != pin:
+                raise SystemExit(f"wikitext sha mismatch against the pin ({rows_sha[:12]})")
+            rows = json.loads(rows_file.read_text())
         elif name == "code":
             rows = code_rows(args.windows * 2048)
         elif name == "agents":
@@ -149,7 +157,7 @@ def main():
         ids = np.load(npz)["ids"]
         h = {str(c): clock_hit_rate(ids, c, 42, 288) for c in PHYSICAL_CAPACITIES}
         summary["regimes"][name] = {"tokens": int(ids.shape[0]), "clock_h": h,
-                                    "trace": npz.name}
+                                    "rows_sha": rows_sha, "trace": npz.name}
         print(f"{name}: {ids.shape[0]} tokens, CLOCK h at {PHYSICAL_CAPACITIES} -> {h}",
               flush=True)
     out = args.out_dir / "trace_family_summary.json"

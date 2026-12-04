@@ -5,8 +5,9 @@ Structure mirrors the validated H2 layer-by-layer harness (familias-step-h2.md):
 states of all windows live on the GPU and the loop runs ONCE over the 45 layers, so each 6-bit
 pool layer streams from experts.bin exactly once (42 x 3.7 GB). Every layer chunk goes through
 the serving path - rms_norm, the 8-bit affine GEMMs, per-head q/k norms, rope from the
-layer-type tables, the KV cache write (contiguous on full layers, the 512 ring on sliding
-layers), attn_prefill with the causal or sliding-window causal mask, o_proj, the residual adds,
+layer-type tables, the LINEAR KV cache write (all positions of the window, full and sliding
+alike - a chunk cannot write the 512 ring without colliding with its own early queries'
+keys), attn_prefill with the causal or sliding-window causal mask, o_proj, the residual adds,
 the router, the fused 6-bit MoE prefill with the rank-order weighted sum and the shared expert,
 each with its layer's SwiGLU clamp. Scoring is the packed lm_head over every position
 (teacher-forced NLL, tokens 1..W-1), the same protocol as the H2 sweeps, so the result compares
@@ -262,10 +263,6 @@ def main():
                     help="save the routing traces [n_win*W, 42, top_k] int16 for the CLOCK "
                          "workload simulation (plan step 10)")
     args = ap.parse_args()
-    if args.chunk > STEP37.sliding_window:
-        raise SystemExit("chunk must not exceed the 512 sliding window: the harness writes "
-                         "a chunk's KV before attending it, and a longer chunk would leave "
-                         "ring rows holding FUTURE positions' keys when they are read")
     run(args)
 
 

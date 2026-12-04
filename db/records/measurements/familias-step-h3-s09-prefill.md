@@ -1,5 +1,6 @@
 # familias-step-h3-s09-prefill: STEP37 chunked prefill attention kernel and chunk composition verified on the AMD host
 Date: 2026-12-04
+Note (2026-12-05 review round): this record was captured BEFORE the cache_ring split of attn_prefill (commit d25b56c). The sliding-ring parity rows below remain valid as KERNEL-level addressing semantics over a static pre-populated cache; the chunk-serving prefill path in the final tree is the LINEAR cache (cache_ring=False), and the end-to-end evidence on the final tree lives in familias-step-h3-quality.md. The composition case labelled "ring wrap onto rows 0..8" exercised ring addressing, not the linear serving layout.
 Model: synthetic geometry (STEP37 spec shapes: 64/96 query heads, 8 KV groups, head_dim 128, window 512) with random bf16 weights against a NumPy fp64 reference; no model weights
 Backend: podman image `slotstream-amd:local` (Python 3.13.14, torch 2.14.0a0+rocm7.15, HIP 7.15.0, Triton 3.8.0) launched through `tools/amd/run.sh` on AMD gfx1151 UMA iGPU (thermal knobs as in familias-step-h13-amd-suite.md)
 Captures: db/sources/runs/2026/12/20261204T2340-familias-step-h3-s09-prefill/ (prefill battery, chunk composition, smem probe, full t0 suite log)

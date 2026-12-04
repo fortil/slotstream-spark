@@ -2,8 +2,11 @@
 
 One prompt chunk of T rows starting at absolute position pos0: query row t sees the keys in
 (pos0 + t - window, pos0 + t]. Full attention reads the contiguous cache rows 0..pos0+T-1; the
-sliding window reads ring row (absolute position) % 512 - the same persistent cache the decode
-kernel addresses, so a prefill chunk never copies KV. The per-head sigmoid gate rides after the
+sliding window masks the keys to the last 512 and addresses them through a LINEAR
+full-history cache (cache_ring=False, the fail-closed default: a chunk that wrote its KV into
+the 512 ring would collide with the old keys its early queries still need). The ring layout
+stays available as an explicit opt-in and the ring parity test checks it as kernel-level
+addressing semantics over a static pre-populated cache. The per-head sigmoid gate rides after the
 softmax exactly as in attn_decode. Tolerance: attn_oracle_rel_l2_max (5e-3) from the numeric
 contract; the rolled-V control must land above control_min_ratio x limit.
 """
@@ -93,7 +96,7 @@ def test_prefill_sliding_ring_parity():
         q = _rand((t_len, 96, D), seed=28 + pos0)
         gate = _gate(t_len, 96, 29 + pos0)
         out = out[:t_len]
-        attn_prefill(q, k, v, gate, out, pos0, window=512)
+        attn_prefill(q, k, v, gate, out, pos0, window=512, cache_ring=True)
         rel = _rel(out.double().cpu().numpy(), _ref_prefill(q, k, v, gate, pos0, 512))
         assert rel <= LIMIT, (pos0, rel)
 
@@ -155,9 +158,12 @@ def test_prefill_wrapper_validation():
     with pytest.raises(ValueError):  # contiguous read past the cache end
         attn_prefill(q, k, v, gate, out, 60)
     with pytest.raises(ValueError):  # the ring cache must hold the window rows
-        attn_prefill(q, k, v, gate, out, 0, window=512)
+        attn_prefill(q, k, v, gate, out, 0, window=512, cache_ring=True)
+    with pytest.raises(ValueError):  # the ring is opt-in and needs a window
+        attn_prefill(q, k, v, gate, out, 0, window=0, cache_ring=True)
     with pytest.raises(ValueError):  # linear windowed read past the cache end
-        attn_prefill(q, k, v, gate, out, 0, window=512, cache_ring=False)
+        attn_prefill(q, k, v, gate, out, 60, window=512, cache_ring=False)
+    attn_prefill(q, k, v, gate, out, 0, window=512)  # default is the linear layout
     with pytest.raises(ValueError):
         attn_prefill(q.float(), k, v, gate, out, 0)
     with pytest.raises(ValueError):
