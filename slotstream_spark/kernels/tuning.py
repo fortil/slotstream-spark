@@ -37,6 +37,10 @@ OVERRIDES: dict[tuple, dict] = {
 
 MOE_DEFAULT = {"bn": 4, "br": 32, "bk": 512, "bkd": 128, "num_warps": 4}
 
+# 6-bit GEMV shape (the S0-spike kernel: rows x 64-wide groups, no split-K); untuned defaults,
+# the SK-A2 sweep did not cover this kernel
+GEMV6_DEFAULT = {"br": 8, "num_warps": 4}
+
 # Tensor-core GEMM (gemm_affine.py) for the dense prefill rows. The config is a function of (n, k, bits) alone, never
 # of the row count: a fixed tile and K order keep each output row independent of M.
 GEMM_DEFAULT = {"block_m": 64, "block_n": 64, "block_k": 64, "num_warps": 4, "num_stages": 2}
