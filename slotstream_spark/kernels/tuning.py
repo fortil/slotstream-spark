@@ -47,6 +47,12 @@ GEMV6_DEFAULT = {"br": 8, "num_warps": 4}
 # (the QSA prefill overflowed at 65,792 B with stages 2).
 MOE6_PREFILL_DEFAULT = {"num_warps": 4, "num_stages": 2}
 
+# STEP37 prefill attention (attn_step37.py): the query/key tiles are shape-class constants
+# (BM = BN = 64, head_dim 128); only warps and stages come from the device table. Two pipelined
+# bf16 tiles of [64, 128] are exactly 64 KiB with stages 2, the HIP ceiling on gfx1151: the AMD
+# table may pin num_stages 1 the same way it can for moe6_prefill.
+ATTN_PREFILL_DEFAULT = {"num_warps": 4, "num_stages": 2}
+
 # Tensor-core GEMM (gemm_affine.py) for the dense prefill rows. The config is a function of (n, k, bits) alone, never
 # of the row count: a fixed tile and K order keep each output row independent of M.
 GEMM_DEFAULT = {"block_m": 64, "block_n": 64, "block_k": 64, "num_warps": 4, "num_stages": 2}
@@ -94,12 +100,14 @@ def device_key() -> str:
 
 def _load_table(path: Path) -> dict:
     if not path.exists():
-        return {"shapes": {}, "moe": None, "gemm": {}, "moe6_prefill": None}
+        return {"shapes": {}, "moe": None, "gemm": {}, "moe6_prefill": None,
+                "attn_prefill": None}
     d = json.loads(path.read_text())
     return {"shapes": {k: dict(v["config"]) for k, v in d.get("shapes", {}).items()},
             "moe": dict(d["moe"]["config"]) if d.get("moe") else None,
             "gemm": {k: dict(v["config"]) for k, v in d.get("gemm", {}).items()},
-            "moe6_prefill": dict(d["moe6_prefill"]["config"]) if d.get("moe6_prefill") else None}
+            "moe6_prefill": dict(d["moe6_prefill"]["config"]) if d.get("moe6_prefill") else None,
+            "attn_prefill": dict(d["attn_prefill"]["config"]) if d.get("attn_prefill") else None}
 
 
 _TABLES: dict[str, dict] = {}
@@ -156,6 +164,11 @@ def moe_config() -> dict:
 def moe6_prefill_config() -> dict:
     """Fused 6-bit MoE prefill warps/stages; table entry per device, else the default."""
     return dict(_table().get("moe6_prefill") or MOE6_PREFILL_DEFAULT)
+
+
+def attn_prefill_config() -> dict:
+    """STEP37 prefill attention warps/stages; table entry per device, else the default."""
+    return dict(_table().get("attn_prefill") or ATTN_PREFILL_DEFAULT)
 
 
 def gemm_config_for(n: int, k: int, bits: int) -> dict:

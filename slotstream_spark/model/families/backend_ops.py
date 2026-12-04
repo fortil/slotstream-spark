@@ -50,6 +50,20 @@ def router_top8(x: torch.Tensor, gate_w: AffineWeight, bias: torch.Tensor,
     return idx.to(torch.int32), (w / w.sum() * scaling).float()
 
 
+def router_top8_batch(x: torch.Tensor, gate_w: AffineWeight, bias: torch.Tensor,
+                      top_k: int = STEP37.top_k, scaling: float = STEP37.router_scaling) -> tuple:
+    """x bf16 [T, H] -> (int32 ids [T, top_k], fp32 weights [T, top_k]). The same per-row
+    official math as router_top8 (fp32 logits, sigmoid, sum-normalise, top-k, renormalise,
+    x 3.0), batched: the GEMV kernel is row-independent, so each row equals its 1-row call."""
+    if x.dim() != 2 or not x.is_contiguous() or x.dtype != torch.bfloat16:
+        raise ValueError("x must be a contiguous bf16 [T, H] tensor")
+    logits = gemv(x, gate_w).float() + bias.float()
+    p = torch.sigmoid(logits)
+    p = p / p.sum(-1, keepdim=True)
+    w, idx = torch.topk(p, top_k, dim=-1)
+    return idx.to(torch.int32), (w / w.sum(-1, keepdim=True) * scaling).float()
+
+
 def rope_tables(dim_rotary: int, theta: float, max_positions: int, llama3=None,
                 device="cuda") -> tuple:
     """fp32 (cos, sin) [max_positions, dim_rotary], the HF cat(freqs, freqs) layout; the
