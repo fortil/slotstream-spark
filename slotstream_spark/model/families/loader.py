@@ -86,6 +86,32 @@ class MixBLoader:
         del data
         return t.to(device)
 
+    def expert_records(self, pool_layer: int, experts) -> torch.Tensor:
+        """int32 [len(experts), record_words] HOST copy of the given experts of one pool
+        layer (one pread per record; the serving pool gathers its CLOCK misses with this,
+        so the reads stay individual and bounded no matter how big experts.bin is)."""
+        if not 0 <= pool_layer < self.num_pool_layers:
+            raise ValueError(f"pool layer {pool_layer} out of range 0..{self.num_pool_layers - 1}")
+        rec_bytes = STEP37.expert_record.bytes_total
+        size = os.path.getsize(self._experts_path())
+        if size != rec_bytes * self.num_experts * self.num_pool_layers:
+            raise ValueError(f"experts.bin is {size} B, expected "
+                             f"{rec_bytes * self.num_experts * self.num_pool_layers}")
+        base = pool_layer * rec_bytes * self.num_experts
+        rows = []
+        for e in experts:
+            e = int(e)
+            if not 0 <= e < self.num_experts:
+                raise ValueError(f"expert {e} out of range 0..{self.num_experts - 1}")
+            data = np.fromfile(self._experts_path(), dtype=np.uint8, count=rec_bytes,
+                               offset=base + e * rec_bytes)
+            if data.size != rec_bytes:
+                raise IOError(f"short read of pool layer {pool_layer} expert {e}")
+            rows.append(data.view(np.int32))
+        if not rows:
+            return torch.empty(0, rec_bytes // 4, dtype=torch.int32)
+        return torch.from_numpy(np.stack(rows))
+
     def _tensor(self, key: str) -> torch.Tensor:
         """safetensors get_tensor with a fail-closed message (missing keys are a ValueError,
         not a rust error, so callers can branch on artifact problems uniformly)."""

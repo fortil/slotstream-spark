@@ -1,0 +1,170 @@
+"""Serving vertical entry point for the STEP37 Mix B engine on the AMD host (plan v3.5 H4,
+slice 1). Three modes over `slotstream_spark.runtime.step37_engine`:
+
+- smoke: prefill the start of the pinned WikiText window 0, greedy-decode a few tokens and
+  print them, with the teacher-forced NLL of the last prefill position as the one-line
+  sanity anchor against the frozen H2 window figure;
+- ttft: one cold prompt (default 8192 tokens, one request, MTP off), report the prefill
+  wall time as TTFT - the first token comes from the last prefill position, no decode step
+  is involved - against the 60 s gate and the 48 s reference margin of H3;
+- decode: prefill a short prompt, greedy-decode and report the steady-state median step,
+  tokens/s end-to-end, the CLOCK pool hit rate and the miss bytes (pool defaults to the
+  DM12 coexistence scale: ~55 GiB / 12,779,520 B records = 4300 records).
+
+Fail-closed UMA preflight: resident + cache + pool bytes are computed before anything
+loads and refused unless free memory covers them plus the 12 GiB OS floor of DM12
+(record familias-dm6-dm12-coexistence.md). Summaries always print to stdout (the container
+work tree is read-only); --out may copy the JSON to a /cache path.
+"""
+import argparse
+import hashlib
+import json
+import time
+from pathlib import Path
+
+import torch
+from tokenizers import Tokenizer
+
+from slotstream_spark.model.families import STEP37
+from slotstream_spark.runtime.step37_engine import RECORD_WORDS, Step37Engine
+
+MIB = 2 ** 20
+OS_FLOOR_MIB = 12_288          # the DM12 host floor (12 GiB)
+RESIDENTS_MIB = 8_200          # quantized residents + dequantized embed + rope tables
+RING_MIB = 70                  # 33 rings x 2 x [512, 8, 128] bf16
+FULL_ROW_BYTES = (2 * STEP37.kv_groups * STEP37.head_dim * 2
+                  * len(STEP37.full_layers))   # k+v, per position, all 12 full layers
+
+
+def _free_mem_mib() -> int:
+    with open("/proc/meminfo") as f:
+        for line in f:
+            if line.startswith("MemAvailable"):
+                return int(line.split()[1]) // 1024
+    raise SystemExit("cannot read MemAvailable - refusing to run blind")
+
+
+def _preflight(mode: str, pos_max: int, pool_records: int) -> dict:
+    need_mib = (RESIDENTS_MIB + RING_MIB + pos_max * FULL_ROW_BYTES // MIB
+                + pool_records * RECORD_WORDS // MIB + 512)
+    free = _free_mem_mib()
+    ok = free - OS_FLOOR_MIB >= need_mib
+    line = (f"preflight[{mode}]: need {need_mib} MiB (residents {RESIDENTS_MIB} + pos_max "
+            f"{pos_max} + pool {pool_records} x {RECORD_WORDS // MIB} MiB) vs free {free} "
+            f"MiB - {OS_FLOOR_MIB} floor -> {'OK' if ok else 'REFUSED'}")
+    print(line, flush=True)
+    if not ok:
+        raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max or free "
+                         "the host (DM12 keeps a 12 GiB OS floor)")
+    return {"need_mib": need_mib, "free_mib": free, "floor_mib": OS_FLOOR_MIB}
+
+
+def _prompt_ids(args, n: int) -> torch.Tensor:
+    """The first n tokens of the pinned WikiText window 0 (sha checked, the H2
+    tokenization)."""
+    rows_file = args.wikitext_dir / "test_rows.json"
+    pin_file = args.wikitext_dir / "test_rows.sha256"
+    rows = json.loads(rows_file.read_text())
+    sha = hashlib.sha256(rows_file.read_bytes()).hexdigest()
+    if sha != pin_file.read_text().strip():
+        raise SystemExit("wikitext sha mismatch against the pin")
+    tok = Tokenizer.from_file(str(args.tokenizer))
+    ids = [int(t) for t in tok.encode("\n\n".join(rows), add_special_tokens=False).ids]
+    if len(ids) < n + 1:
+        raise SystemExit(f"corpus too short for {n} prompt tokens")
+    return torch.tensor(ids[:n], dtype=torch.long)
+
+
+def run(args):
+    pos_max = args.prompt_tokens + args.max_new + 64
+    pool_records = args.pool_records
+    if pool_records is None:
+        pool_records = {"ttft": 336, "smoke": 1024, "decode": 4300}[args.mode]
+    pre = _preflight(args.mode, pos_max, pool_records)
+    t0 = time.perf_counter()
+    engine = Step37Engine.from_artifact(str(args.artifact), pool_records=pool_records,
+                                        pos_max=pos_max)
+    print(f"residents + pool ready in {time.perf_counter() - t0:.0f}s "
+          f"(pool {pool_records} records, pos_max {pos_max})", flush=True)
+    full = _prompt_ids(args, args.prompt_tokens + 1)
+    ids = full[:args.prompt_tokens]
+    true_next = int(full[args.prompt_tokens])
+    summary = {"mode": args.mode, "artifact": str(args.artifact),
+               "prompt_tokens": args.prompt_tokens, "max_new": args.max_new,
+               "chunk": args.chunk, "pool_records": pool_records, "pos_max": pos_max,
+               "preflight": pre}
+
+    if args.mode == "ttft":
+        t1 = time.perf_counter()
+        logits = engine.prefill(ids, chunk=args.chunk)
+        ttft = time.perf_counter() - t1
+        first = int(logits.argmax())
+        summary.update({"ttft_s": ttft, "first_token": first,
+                        "gate_60s": ttft <= 60.0, "reference_48s": ttft <= 48.0})
+        print(json.dumps(summary, indent=2), flush=True)
+        print(f"TTFT cold {args.prompt_tokens} tokens = {ttft:.1f} s "
+              f"(gate 60 s, H3 reference margin 48 s)", flush=True)
+        return summary
+
+    if args.mode == "decode":
+        tokens, info = engine.generate(ids, args.max_new, chunk=args.chunk)
+        summary.update(info)
+        tps = info["tokens_per_s"]
+        summary["gate_2tps"] = bool(tps is not None and tps >= 2.0)
+        print(json.dumps(summary, indent=2), flush=True)
+        print(f"decode steady state: median {info['median_step_s'] * 1000:.0f} ms/step, "
+              f"{tps:.2f} tok/s E2E, pool hit rate {info['pool']['hit_rate']:.3f} "
+              f"({info['pool']['misses']} misses, "
+              f"{info['pool']['bytes_read'] / 2 ** 30:.2f} GiB read), gate >= 2 tok/s: "
+              f"{summary['gate_2tps']}", flush=True)
+        return summary
+
+    # smoke: greedy free run + the teacher-forced NLL of the last prefill position
+    t1 = time.perf_counter()
+    logits = engine.prefill(ids, chunk=args.chunk)
+    prefill_s = time.perf_counter() - t1
+    nll = -torch.log_softmax(logits.float(), -1)[true_next].item()
+    tokens = [int(logits.argmax())]
+    for _ in range(args.max_new - 1):
+        logits = engine.decode_step(tokens[-1])
+        tokens.append(int(logits.argmax()))
+    text = Tokenizer.from_file(str(args.tokenizer)).decode(tokens)
+    summary.update({"prefill_s": prefill_s, "first_token": tokens[0],
+                    "true_next": true_next, "last_pos_nll": nll, "generated": text,
+                    "generated_ids": tokens})
+    print(json.dumps(summary, indent=2), flush=True)
+    print(f"smoke: {len(tokens)} tokens; last-position NLL {nll:.3f} nats "
+          f"(frozen window-0 per-token figure 0.192 nats); text: {text!r}", flush=True)
+    return summary
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("mode", choices=("smoke", "ttft", "decode"))
+    ap.add_argument("--artifact", default="/models/step-3.7-flash-mixb")
+    ap.add_argument("--tokenizer", default="/models/step-3.7-flash-bf16/tokenizer.json")
+    ap.add_argument("--wikitext-dir", type=Path, default=Path("data/wikitext"))
+    ap.add_argument("--prompt-tokens", type=int, default=None,
+                    help="smoke 256, ttft 8192, decode 512")
+    ap.add_argument("--max-new", type=int, default=None,
+                    help="smoke 32, ttft 1 (unused), decode 256")
+    ap.add_argument("--chunk", type=int, default=256)
+    ap.add_argument("--pool-records", type=int, default=None,
+                    help="CLOCK pool slots; default 336 for ttft (prefill streams its own "
+                         "pools) and 4300 otherwise (the DM12 55 GiB scale)")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="optional JSON copy (a /cache path; stdout is always printed)")
+    args = ap.parse_args()
+    defaults = {"smoke": (256, 32), "ttft": (8192, 1), "decode": (512, 256)}
+    if args.prompt_tokens is None:
+        args.prompt_tokens = defaults[args.mode][0]
+    if args.max_new is None:
+        args.max_new = defaults[args.mode][1]
+    summary = run(args)
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(summary, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()
