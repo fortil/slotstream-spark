@@ -20,6 +20,8 @@ import math
 import time
 from pathlib import Path
 
+import numpy as np
+
 import torch
 import torch.nn.functional as F
 from tokenizers import Tokenizer
@@ -84,8 +86,9 @@ def _rope_tables(kind, positions):
                            llama3=llama3)
 
 
-def _layer_chunk(x, r, kcache, vcache, pos0, kind, cos, sin, pool, limits):
-    """One prompt chunk through one decoder layer. x bf16 [T, H] in, bf16 [T, H] out."""
+def _layer_chunk(x, r, kcache, vcache, pos0, kind, cos, sin, pool, limits, traces_out=None):
+    """One prompt chunk through one decoder layer. x bf16 [T, H] in, bf16 [T, H] out.
+    traces_out, when given, receives the router ids [T, top_k] int16 for the CLOCK workloads."""
     t_len = x.shape[0]
     hq = r["q_proj"].n // D
     ct, st = cos[pos0:pos0 + t_len][:, None, :], sin[pos0:pos0 + t_len][:, None, :]
@@ -115,6 +118,8 @@ def _layer_chunk(x, r, kcache, vcache, pos0, kind, cos, sin, pool, limits):
                            gemm(normed2, r["mlp_up_proj"]).to(torch.bfloat16), limit_e)
         return (x.float() + gemm(h, r["mlp_down_proj"])).to(torch.bfloat16)
     ids, wt = ops.router_top8_batch(normed2, r["router"], r["router_bias"])
+    if traces_out is not None:
+        traces_out[:] = ids.to(torch.int16)
     slots = ids.reshape(-1).contiguous()
     row_token = torch.arange(t_len, dtype=torch.int32, device="cuda").repeat_interleave(TOPK)
     h_buf = torch.empty(t_len * TOPK, STEP37.moe_intermediate, dtype=torch.bfloat16,
@@ -136,12 +141,16 @@ def run(args):
     final_w = loader.norm_weight("model.norm").cuda()   # the key already carries .weight
     print(f"residents loaded in {time.time() - t0:.0f}s", flush=True)
 
-    rows_file = args.wikitext_dir / "test_rows.json"
-    pin_file = args.wikitext_dir / "test_rows.sha256"
-    rows = json.loads(rows_file.read_text())
-    rows_sha = hashlib.sha256(rows_file.read_bytes()).hexdigest()
-    if rows_sha != pin_file.read_text().strip():
-        raise SystemExit("wikitext sha mismatch against the pin")
+    if args.rows_file is not None:
+        rows = json.loads(args.rows_file.read_text())
+        rows_sha = "unpinned"
+    else:
+        rows_file = args.wikitext_dir / "test_rows.json"
+        pin_file = args.wikitext_dir / "test_rows.sha256"
+        rows = json.loads(rows_file.read_text())
+        rows_sha = hashlib.sha256(rows_file.read_bytes()).hexdigest()
+        if rows_sha != pin_file.read_text().strip():
+            raise SystemExit("wikitext sha mismatch against the pin")
     # the H2 tokenization, character for character: join with blank lines, encode without
     # special tokens - same ids_sha256 basis as the frozen H2 PPL figures
     tok = Tokenizer.from_file(str(args.tokenizer))
@@ -159,6 +168,8 @@ def run(args):
     del embed
     torch.cuda.empty_cache()
 
+    traces = np.zeros((n_win * w_len, STEP37.moe_layers[-1] - 2, STEP37.top_k),
+                      dtype=np.int16) if args.save_traces else None
     t1 = time.time()
     dumps = [h[0].detach().clone().cpu()] if args.dump_hidden else None
     for l in range(STEP37.num_layers):
@@ -169,12 +180,15 @@ def run(args):
         pool = None
         if l in STEP37.moe_layers:
             pool = loader.pool_layer(loader.pool_layer_of(l), device="cuda")
+        moe_idx = (l - 3) if l in STEP37.moe_layers else None
         for w in range(n_win):
             xw = h[w]
             for c0 in range(0, w_len, args.chunk):
+                row = w * w_len + c0
+                t_out = None if traces is None or moe_idx is None else traces[row:row + args.chunk, moe_idx]
                 xw[c0:c0 + args.chunk] = _layer_chunk(
                     xw[c0:c0 + args.chunk], res[l], kcache, vcache, c0, kind, cos, sin,
-                    pool, limits)
+                    pool, limits, traces_out=t_out)
         if dumps is not None:
             dumps.append(h[0].detach().clone().cpu())
         if pool is not None:
@@ -183,6 +197,10 @@ def run(args):
         if l % 4 == 0:
             print(f"  layer {l}/45 done ({time.time() - t1:.0f}s)", flush=True)
     print(f"layers done in {time.time() - t1:.0f}s", flush=True)
+    if traces is not None:
+        args.save_traces.parent.mkdir(parents=True, exist_ok=True)
+        np.save(args.save_traces, traces)
+        print(f"routing traces saved: {args.save_traces} {traces.shape}", flush=True)
     if dumps is not None:
         args.dump_hidden.parent.mkdir(parents=True, exist_ok=True)
         torch.save(torch.stack(dumps), args.dump_hidden)
@@ -206,6 +224,7 @@ def run(args):
     ppl = math.exp(total_nll / total_toks)
     summary = {
         "label": args.label, "artifact": args.artifact.name, "windows": n_win,
+        "rows_sha": rows_sha,
         "window_len": w_len, "chunk": args.chunk, "tokens": total_toks,
         "nll_sum": total_nll, "ppl": ppl,
         "ppl_h2_bf16_reference": 1.8388, "ppl_h2_mixb_layerharness": 1.8480,
@@ -223,7 +242,10 @@ def run(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--artifact", required=True, type=Path)
-    ap.add_argument("--wikitext-dir", required=True, type=Path)
+    ap.add_argument("--wikitext-dir", type=Path, default=None)
+    ap.add_argument("--rows-file", type=Path, default=None,
+                    help="JSON list of text lines as the corpus (regime captures); with it, "
+                         "--wikitext-dir is not required and the sha pin does not apply")
     ap.add_argument("--tokenizer", required=True, type=Path,
                     help="tokenizer.json of the source checkpoint")
     ap.add_argument("--windows", type=int, default=32)
@@ -236,6 +258,9 @@ def main():
     ap.add_argument("--dump-hidden", type=Path, default=None,
                     help="save the window-0 hidden states after the embedding and after each "
                          "layer (differential debugging vs the official path)")
+    ap.add_argument("--save-traces", type=Path, default=None,
+                    help="save the routing traces [n_win*W, 42, top_k] int16 for the CLOCK "
+                         "workload simulation (plan step 10)")
     args = ap.parse_args()
     if args.chunk > STEP37.sliding_window:
         raise SystemExit("chunk must not exceed the 512 sliding window: the harness writes "
