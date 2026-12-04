@@ -37,7 +37,8 @@ H, INT, D = STEP37.hidden_size, STEP37.moe_intermediate, STEP37.head_dim
 GS, TOPK, WINDOW = STEP37.group_size, STEP37.top_k, STEP37.sliding_window
 V = 512                       # embed/lm_head rows of the test weights (ids stay below)
 CHIP_TOL = 1e-3               # linear-window reference: same fp32 math, other sum order;
-                              # the observed margin on the box stayed far below this
+                              # the run prints the per-step rels - archive the observed
+                              # maxima with the slice record on the next target run
 CHUNK_TOL = 1e-3              # cross-chunk invariance: the known ulp-level tile drift stays
                               # under bf16 rounding, so both sides stay bit-close
 
@@ -385,12 +386,14 @@ def test_engine_chunking_invariance(env):
 
 def _sim_clock(stream, cap, n_experts=STEP37.num_experts):
     """The trace-family simulator rules inline: keys (layer, expert), insert ref CLEAR, a
-    hit sets ref, the hand clears set bits while sweeping; returns hit flags per access."""
+    hit sets ref, the hand clears set bits while sweeping; returns hit flags per access and
+    the final key/ref/hand/eviction state for full-state comparison."""
     keys = [None] * cap
     ref = [False] * cap
     slot = {}
     hand = 0
     flags = []
+    evictions = 0
     for layer, expert in stream:
         key = layer * n_experts + expert
         i = slot.get(key)
@@ -404,35 +407,77 @@ def _sim_clock(stream, cap, n_experts=STEP37.num_experts):
         old = keys[hand]
         if old is not None:
             del slot[old]
+            evictions += 1
         keys[hand] = key
         ref[hand] = False
         slot[key] = hand
         hand = (hand + 1) % cap
         flags.append(False)
-    return flags
+    return flags, keys, ref, hand, evictions
 
 
 @pytest.mark.cuda
 def test_pool_matches_clock_simulator():
+    """Same access stream (with duplicates and batched calls, the shape the engine hands
+    the pool) through the simulator and the pool: identical decisions per access and an
+    identical final state (slot->key, ref bits, hand, eviction count)."""
     rng = random.Random(9)
     cap = 200
     pool = Step37Pool(cap, _ZeroSource(), device="cuda")
     stream = [(l, rng.randrange(STEP37.num_experts))
               for t in range(50) for l in range(len(STEP37.moe_layers))
               for _ in range(TOPK)]
-    flags = _sim_clock(stream, cap)
-    for (l, e), hit in zip(stream, flags):
-        ids = torch.tensor([e], dtype=torch.int32, device="cuda")
-        pool.slot_rows(l, ids, measure=True)
-        assert 0 <= pool.table[(l, e)] < cap
+    # force duplicates inside single calls: every fourth id repeats the previous one
+    stream = [stream[i - 1] if i % 4 == 3 else s for i, s in enumerate(stream)]
+    flags, sim_keys, sim_ref, sim_hand, sim_evictions = _sim_clock(stream, cap)
+    pos = 0
+    for t in range(50):
+        for l in range(len(STEP37.moe_layers)):
+            ids = [e for (ly, e) in stream[pos:pos + TOPK]]
+            assert all(ly == l for ly, _ in stream[pos:pos + TOPK])
+            got = pool.slot_rows(l, torch.tensor(ids, dtype=torch.int32, device="cuda"),
+                                 measure=True)
+            # every returned row must hold the requested expert's record for this call
+            for i, e in enumerate(ids):
+                assert pool.keys[int(got[i])] == (l, e), (t, l, i)
+            pos += TOPK
+    assert pos == len(stream)
     assert pool.hits == sum(flags)
     assert pool.misses == len(flags) - sum(flags)
+    assert pool.evictions == sim_evictions
     assert pool.bytes_read == pool.misses * RECORD_WORDS * 4
-    assert len(pool.table) <= cap and pool.hit_rate() > 0.0
-    # warmup exclusion: counters do not move while measure=False
+    assert pool.hand == sim_hand
+    assert [None if k is None else k[0] * STEP37.num_experts + k[1]
+            for k in pool.keys] == sim_keys
+    assert pool.ref == sim_ref
+    # warmup exclusion: none of the four counters moves while measure=False, but the CLOCK
+    # state itself must still advance (the simulator also keeps filling during warmup)
     pool.reset_stats()
-    pool.slot_rows(0, torch.tensor([1, 2], dtype=torch.int32, device="cuda"), measure=False)
-    assert (pool.hits, pool.misses) == (0, 0)
+    before_hand = pool.hand
+    for i in range(3):
+        pool.slot_rows(0, torch.tensor([i, i], dtype=torch.int32, device="cuda"),
+                       measure=False)
+    assert (pool.hits, pool.misses, pool.evictions, pool.bytes_read) == (0, 0, 0, 0)
+    assert pool.hand != before_hand
+    with pytest.raises(ValueError):
+        Step37Pool(TOPK - 1, _ZeroSource(), device="cuda")   # capacity below top_k
+
+
+@pytest.mark.cuda
+def test_preflight_formula():
+    """The budget arithmetic in BYTES against hand-computed values (the review blocker:
+    the first formula counted int32 words and understated the pool by 4x, and it omitted
+    the prefill transients)."""
+    from slotstream_spark.runtime.step37_engine import preflight_need_mib
+    ttft = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192)
+    assert ttft["pool_mib"] == 4095          # 336 x 12,779,520 B
+    assert ttft["full_caches_mib"] == 387    # 8257 x 49,152 B
+    assert ttft["prompt_mib"] == 1120        # 8192 x (135,168 + 8,192) B
+    assert ttft["transient_mib"] == 7420     # 2 x 288 records + 400 staging headroom
+    assert ttft["need_mib"] == 8200 + 70 + 4095 + 387 + 1120 + 7420 + 512 == 21804
+    dec = preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512)
+    assert dec["pool_mib"] == 52406
+    assert dec["need_mib"] == 8200 + 70 + 52406 + 39 + 70 + 7420 + 512 == 68717
 
 
 @pytest.mark.cuda
@@ -462,6 +507,8 @@ def test_engine_guards(env):
     assert engine.pos == 10
     with pytest.raises(ValueError):
         engine.prefill(ids, chunk=8)          # no reset between sequences
+    with pytest.raises(ValueError):
+        Step37Engine(w, src, pool_records=8, pos_max=48).prefill(torch.arange(60) % V)
     engine.reset()
     assert engine.pos == 0
     lg = engine.prefill(ids, chunk=8)
@@ -471,12 +518,29 @@ def test_engine_guards(env):
     assert engine.pos == 48
     with pytest.raises(ValueError):
         engine.decode_step(tok)               # past pos_max
+    with pytest.raises(ValueError):
+        engine.decode_step(-3)                # outside the embedding table
     nopool = Step37Engine(w, src, pool_records=0, pos_max=48)
     nopool.prefill(ids, chunk=8)
     with pytest.raises(ValueError):
         nopool.decode_step(1)
     with pytest.raises(ValueError):
         Step37Engine(w, src, pool_records=0, pos_max=48).prefill(ids, chunk=0)
+
+
+@pytest.mark.cuda
+def test_loader_pool_layer_streamed_matches_bulk(tmp_path):
+    """The streamed loader path (bounded host staging) must produce the identical device
+    tensor the bulk read produces, chunk boundaries included."""
+    from test_loader_mixb import _write_artifact
+    d, layer_recs = _write_artifact(tmp_path, pool_layers=2, num_experts=4, seed=5)
+    loader = MixBLoader(d, num_experts=4)
+    for chunk in (1, 3, 32):     # 32 exceeds num_experts: the single-chunk path
+        streamed = loader.pool_layer_streamed(1, device="cuda", chunk=chunk)
+        bulk = loader.pool_layer(1, device="cuda")
+        assert torch.equal(streamed, bulk)
+    with pytest.raises(ValueError):
+        loader.pool_layer_streamed(2, device="cuda")
 
 
 @pytest.fixture(scope="module")

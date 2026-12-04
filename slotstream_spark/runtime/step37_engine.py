@@ -50,7 +50,35 @@ from slotstream_spark.model.families.loader import MixBLoader
 D, HKV, TOPK = STEP37.head_dim, STEP37.kv_groups, STEP37.top_k
 H, INT = STEP37.hidden_size, STEP37.moe_intermediate
 WINDOW = STEP37.sliding_window
-RECORD_WORDS = STEP37.expert_record.bytes_total // 4
+RECORD_BYTES = STEP37.expert_record.bytes_total
+RECORD_WORDS = RECORD_BYTES // 4
+LAYER_POOL_BYTES = STEP37.num_experts * RECORD_BYTES   # one transient 288-record layer pool
+MIB = 2 ** 20
+SLIDING_CACHES_BYTES_PER_POS = 2 * len(STEP37.sliding_layers) * HKV * D * 2   # k+v, bf16
+HIDDEN_BYTES_PER_POS = H * 2
+
+RESIDENTS_MIB = 8_200          # quantized residents + dequantized embed + rope tables
+RING_MIB = 70                  # 33 rings x 2 x [512, 8, 128] bf16
+TRANSIENT_POOL_MIB = (LAYER_POOL_BYTES * 2) // MIB   # device copy + host staging in flight
+TRANSIENT_POOL_MIB += 400      # streamed staging headroom (32-record chunks)
+
+
+def preflight_need_mib(pos_max: int, pool_records: int, prompt_tokens: int,
+                       residents_mib: int = RESIDENTS_MIB) -> dict:
+    """Conservative peak-memory budget of one engine run in MiB (the tool's preflight
+    arithmetic). Everything counts in BYTES converted once at the end: the persistent
+    expert pool (fully committed - lazy commit is not assumed), the full-layer caches at
+    pos_max, the rings, residents, the prompt's linear sliding caches and hidden stream,
+    and one transient layer pool with its staging buffer in flight (the maximum
+    simultaneous point of prefill). The caller compares against MemAvailable minus the
+    coexistence floor."""
+    pool_mib = pool_records * RECORD_BYTES // MIB
+    full_mib = pos_max * 2 * HKV * D * 2 * len(STEP37.full_layers) // MIB
+    prompt_mib = prompt_tokens * (SLIDING_CACHES_BYTES_PER_POS + HIDDEN_BYTES_PER_POS) // MIB
+    need = residents_mib + RING_MIB + pool_mib + full_mib + prompt_mib + TRANSIENT_POOL_MIB + 512
+    return {"need_mib": need, "residents_mib": residents_mib, "ring_mib": RING_MIB,
+            "pool_mib": pool_mib, "full_caches_mib": full_mib, "prompt_mib": prompt_mib,
+            "transient_mib": TRANSIENT_POOL_MIB}
 
 
 def _dequant_embed(loader, device):
@@ -101,7 +129,7 @@ class MixBRecordSource:
         return self.loader.expert_records(pool_layer, experts)
 
     def layer_pool(self, pool_layer: int) -> torch.Tensor:
-        return self.loader.pool_layer(pool_layer, device="cuda")
+        return self.loader.pool_layer_streamed(pool_layer, device="cuda")
 
 
 class Step37Pool:
@@ -112,8 +140,11 @@ class Step37Pool:
     `measure=True` so a benchmark can exclude its warmup."""
 
     def __init__(self, records: int, source, device="cuda"):
-        if records < 1:
-            raise ValueError("the pool needs at least one slot")
+        if records < TOPK:
+            # one decode step can hand the pool up to top_k unique experts of one layer at
+            # once; with fewer slots a placement would evict a record the same batch still
+            # points at and the kernels would read the wrong expert
+            raise ValueError(f"pool capacity {records} must be at least top_k {TOPK}")
         self.records = int(records)
         self.source = source
         self.device = device
@@ -136,20 +167,28 @@ class Step37Pool:
     def slot_rows(self, pool_layer: int, expert_ids: torch.Tensor,
                   measure: bool = True) -> torch.Tensor:
         """Router expert ids (device int32 [k]) -> pool slot rows (device int32 [k]); any
-        miss is loaded (and the bookkeeping updated) while the ids are already on the host."""
+        miss is loaded (and the bookkeeping updated) while the ids are already on the host.
+        Duplicates inside one call follow the simulator: the first occurrence misses and
+        every later one hits. All four counters advance only while measure=True, so a
+        benchmark's numbers cover exactly its measured window."""
         ids = expert_ids.cpu().tolist()
         slots = [-1] * len(ids)
-        missing = []
+        missing = []                     # positions of first occurrences that are not resident
+        pending: dict = {}               # expert -> position of its first occurrence
+        dups: list = []                  # (position, position of the first occurrence)
         for i, e in enumerate(ids):
             key = (pool_layer, e)
             s = self.table.get(key)
-            if s is None:
-                missing.append(i)
-            else:
+            if s is not None:
                 slots[i] = s
                 self.ref[s] = True
                 if measure:
                     self.hits += 1
+            elif e in pending:
+                dups.append((i, pending[e]))
+            else:
+                pending[e] = i
+                missing.append(i)
         if missing:
             recs = self.source.fetch(pool_layer, [ids[i] for i in missing])
             new_slots = []
@@ -161,7 +200,8 @@ class Step37Pool:
                 old = self.keys[s]
                 if old is not None:
                     del self.table[old]
-                    self.evictions += 1
+                    if measure:
+                        self.evictions += 1
                 self.keys[s] = (pool_layer, ids[i])
                 self.ref[s] = False
                 self.table[(pool_layer, ids[i])] = s
@@ -170,9 +210,15 @@ class Step37Pool:
                 new_slots.append(s)
                 if measure:
                     self.misses += 1
-            self.bytes_read += recs.numel() * 4
+            if measure:
+                self.bytes_read += recs.numel() * 4
             dst = torch.tensor(new_slots, dtype=torch.int64, device=self.device)
             self.pool.index_copy_(0, dst, recs.to(self.device))
+        for i, first in dups:
+            slots[i] = slots[first]
+            self.ref[slots[i]] = True
+            if measure:
+                self.hits += 1
         return torch.tensor(slots, dtype=torch.int32, device=self.device)
 
 
@@ -279,7 +325,10 @@ class Step37Engine:
         p = self.pos
         if p >= self.pos_max:
             raise ValueError(f"decode position {p} past pos_max {self.pos_max}")
-        x = self.weights["embed"][int(token)].unsqueeze(0)
+        tok = int(token)
+        if not 0 <= tok < self.weights["embed"].shape[0]:
+            raise ValueError(f"token {tok} outside the embedding table")
+        x = self.weights["embed"][tok].unsqueeze(0)
         for l in range(STEP37.num_layers):
             x = self._decode_layer(x, self.weights["layers"][l], l, p,
                                    self._limit_e[l], self._limit_s[l])
@@ -293,6 +342,8 @@ class Step37Engine:
         (tokens, info)."""
         if max_new < 1:
             raise ValueError("max_new must be >= 1")
+        if self.pool is not None:
+            self.pool.reset_stats()   # every generation reports its own interval
         t0 = time.perf_counter()
         logits = self.prefill(prompt_ids, chunk=chunk)
         prefill_s = time.perf_counter() - t0

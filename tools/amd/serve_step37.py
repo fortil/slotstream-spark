@@ -8,8 +8,9 @@ slice 1). Three modes over `slotstream_spark.runtime.step37_engine`:
   wall time as TTFT - the first token comes from the last prefill position, no decode step
   is involved - against the 60 s gate and the 48 s reference margin of H3;
 - decode: prefill a short prompt, greedy-decode and report the steady-state median step,
-  tokens/s end-to-end, the CLOCK pool hit rate and the miss bytes (pool defaults to the
-  DM12 coexistence scale: ~55 GiB / 12,779,520 B records = 4300 records).
+  tokens/s end-to-end, the CLOCK pool hit rate and the miss bytes (pool defaults to 4300
+  records = 51.18 GiB, the conservative side of the 55 GiB DM12 budget at the
+  12,779,520 B record size).
 
 Fail-closed UMA preflight: resident + cache + pool bytes are computed before anything
 loads and refused unless free memory covers them plus the 12 GiB OS floor of DM12
@@ -26,14 +27,11 @@ import torch
 from tokenizers import Tokenizer
 
 from slotstream_spark.model.families import STEP37
-from slotstream_spark.runtime.step37_engine import RECORD_WORDS, Step37Engine
+from slotstream_spark.runtime.step37_engine import (RECORD_BYTES, Step37Engine,
+                                                    preflight_need_mib)
 
 MIB = 2 ** 20
 OS_FLOOR_MIB = 12_288          # the DM12 host floor (12 GiB)
-RESIDENTS_MIB = 8_200          # quantized residents + dequantized embed + rope tables
-RING_MIB = 70                  # 33 rings x 2 x [512, 8, 128] bf16
-FULL_ROW_BYTES = (2 * STEP37.kv_groups * STEP37.head_dim * 2
-                  * len(STEP37.full_layers))   # k+v, per position, all 12 full layers
 
 
 def _free_mem_mib() -> int:
@@ -44,19 +42,22 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
-def _preflight(mode: str, pos_max: int, pool_records: int) -> dict:
-    need_mib = (RESIDENTS_MIB + RING_MIB + pos_max * FULL_ROW_BYTES // MIB
-                + pool_records * RECORD_WORDS // MIB + 512)
+def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int) -> dict:
+    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens)
     free = _free_mem_mib()
-    ok = free - OS_FLOOR_MIB >= need_mib
-    line = (f"preflight[{mode}]: need {need_mib} MiB (residents {RESIDENTS_MIB} + pos_max "
-            f"{pos_max} + pool {pool_records} x {RECORD_WORDS // MIB} MiB) vs free {free} "
-            f"MiB - {OS_FLOOR_MIB} floor -> {'OK' if ok else 'REFUSED'}")
+    ok = free - OS_FLOOR_MIB >= parts["need_mib"]
+    line = (f"preflight[{mode}]: need {parts['need_mib']} MiB (residents "
+            f"{parts['residents_mib']} + pool {pool_records} x {RECORD_BYTES // MIB} MiB "
+            f"+ full caches {parts['full_caches_mib']} + prompt {parts['prompt_mib']} + "
+            f"transient layer pool/staging {parts['transient_mib']} + rings "
+            f"{parts['ring_mib']} + slack 512) vs free {free} MiB - {OS_FLOOR_MIB} floor "
+            f"-> {'OK' if ok else 'REFUSED'}")
     print(line, flush=True)
     if not ok:
-        raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max or free "
-                         "the host (DM12 keeps a 12 GiB OS floor)")
-    return {"need_mib": need_mib, "free_mib": free, "floor_mib": OS_FLOOR_MIB}
+        raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max / "
+                         "--prompt-tokens or free the host (DM12 keeps a 12 GiB OS floor)")
+    return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": OS_FLOOR_MIB,
+            "parts": parts}
 
 
 def _prompt_ids(args, n: int) -> torch.Tensor:
@@ -76,11 +77,14 @@ def _prompt_ids(args, n: int) -> torch.Tensor:
 
 
 def run(args):
+    if args.mode == "decode" and args.max_new < 2:
+        raise SystemExit("decode mode needs --max-new >= 2 (the steady-state stats need "
+                         "at least one decode step after the first sampled token)")
     pos_max = args.prompt_tokens + args.max_new + 64
     pool_records = args.pool_records
     if pool_records is None:
         pool_records = {"ttft": 336, "smoke": 1024, "decode": 4300}[args.mode]
-    pre = _preflight(args.mode, pos_max, pool_records)
+    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens)
     t0 = time.perf_counter()
     engine = Step37Engine.from_artifact(str(args.artifact), pool_records=pool_records,
                                         pos_max=pos_max)
@@ -112,9 +116,10 @@ def run(args):
         tps = info["tokens_per_s"]
         summary["gate_2tps"] = bool(tps is not None and tps >= 2.0)
         print(json.dumps(summary, indent=2), flush=True)
-        print(f"decode steady state: median {info['median_step_s'] * 1000:.0f} ms/step, "
-              f"{tps:.2f} tok/s E2E, pool hit rate {info['pool']['hit_rate']:.3f} "
-              f"({info['pool']['misses']} misses, "
+        median_ms = (info["median_step_s"] * 1000) if info["median_step_s"] is not None else 0.0
+        print(f"decode steady state: median {median_ms:.0f} ms/step, "
+              f"{(tps if tps is not None else 0.0):.2f} tok/s E2E, pool hit rate "
+              f"{info['pool']['hit_rate']:.3f} ({info['pool']['misses']} misses, "
               f"{info['pool']['bytes_read'] / 2 ** 30:.2f} GiB read), gate >= 2 tok/s: "
               f"{summary['gate_2tps']}", flush=True)
         return summary
@@ -133,8 +138,9 @@ def run(args):
                     "true_next": true_next, "last_pos_nll": nll, "generated": text,
                     "generated_ids": tokens})
     print(json.dumps(summary, indent=2), flush=True)
-    print(f"smoke: {len(tokens)} tokens; last-position NLL {nll:.3f} nats "
-          f"(frozen window-0 per-token figure 0.192 nats); text: {text!r}", flush=True)
+    print(f"smoke: {len(tokens)} tokens; last-position NLL {nll:.3f} nats (ONE position, "
+          f"indicative only - the frozen 0.192 nats figure is the window-0 mean over "
+          f"2,047 positions, a different population); text: {text!r}", flush=True)
     return summary
 
 
@@ -150,8 +156,9 @@ def main():
                     help="smoke 32, ttft 1 (unused), decode 256")
     ap.add_argument("--chunk", type=int, default=256)
     ap.add_argument("--pool-records", type=int, default=None,
-                    help="CLOCK pool slots; default 336 for ttft (prefill streams its own "
-                         "pools) and 4300 otherwise (the DM12 55 GiB scale)")
+                    help="CLOCK pool slots; defaults per mode: 336 for ttft (prefill "
+                         "streams its own pools), 1024 for smoke, 4300 for decode "
+                         "(51.18 GiB, the conservative side of the 55 GiB DM12 budget)")
     ap.add_argument("--out", type=Path, default=None,
                     help="optional JSON copy (a /cache path; stdout is always printed)")
     args = ap.parse_args()
