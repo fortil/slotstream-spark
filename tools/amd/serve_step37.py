@@ -131,29 +131,42 @@ def run(args):
         return summary
 
     if args.mode == "decode":
-        tokens, info = engine.generate(ids, args.max_new, chunk=args.chunk)
-        summary.update(info)
-        steps = info["steps_s"]
-        warmup = args.max_new // 5
-        measured = steps[warmup - 1:]     # aligned with the pool counters (205 steps at
-        # max_new 256: measure from i = warmup, whose index is i-1)
-        warm_tps = len(measured) / sum(measured) if measured else 0.0
-        all_tps = len(steps) / sum(steps) if steps else 0.0
-        p90 = sorted(measured)[int(len(measured) * 0.9)] if measured else 0.0
-        summary["e2e_tps_warm_window"] = warm_tps
-        summary["e2e_tps_all_steps"] = all_tps
-        summary["p90_step_ms"] = p90 * 1000
-        # per-run figure; the BINDING gate is the median across >= 5 warm-pool runs of the
-        # 8K/32K cell (familias-vara-e2e) - run that protocol before citing a pass anywhere
-        summary["gate_2tps_warm_per_run"] = bool(warm_tps >= 2.0)
-        summary["gate_2tps"] = summary["gate_2tps_warm_per_run"]
-        print(json.dumps(summary, indent=2), flush=True)
-        median_ms = (info["median_step_s"] * 1000) if info["median_step_s"] is not None else 0.0
-        print(f"decode: warm-window E2E {warm_tps:.2f} tok/s (gate >= 2.0 per run: "
-              f"{summary['gate_2tps_warm_per_run']}), all-steps mean {all_tps:.2f} "
-              f"(first-request figure), median step {median_ms:.0f} ms, p90 {p90 * 1000:.0f} ms, "
-              f"pool hit rate {info['pool']['hit_rate']:.3f} ({info['pool']['misses']} misses, "
-              f"{info['pool']['bytes_read'] / 2 ** 30:.2f} GiB read)", flush=True)
+        # the vara protocol (familias-vara-e2e): >= 5 warm-pool runs of the same prompt,
+        # per-run (N-1)/sum over the measured window, the MEDIAN ACROSS RUNS is the gate
+        # figure; run 1 carries the cold-pool miss storm and is reported separately
+        runs = []
+        for r in range(args.runs):
+            engine.reset()
+            tokens, info = engine.generate(ids, args.max_new, chunk=args.chunk)
+            steps = info["steps_s"]
+            warmup = args.max_new // 5
+            measured = steps[warmup - 1:]   # aligned with the pool counters (205 steps at
+            # max_new 256: measure from i = warmup, whose index is i-1)
+            warm_tps = len(measured) / sum(measured) if measured else 0.0
+            all_tps = len(steps) / sum(steps) if steps else 0.0
+            p90 = sorted(measured)[int(len(measured) * 0.9)] if measured else 0.0
+            runs.append({"run": r + 1, "e2e_tps_warm_window": round(warm_tps, 3),
+                         "e2e_tps_all_steps": round(all_tps, 3),
+                         "median_step_ms": round((info["median_step_s"] or 0) * 1000),
+                         "p90_step_ms": round(p90 * 1000),
+                         "pool_hit_rate": round(info["pool"]["hit_rate"], 4),
+                         "pool_misses": info["pool"]["misses"],
+                         "pool_bytes_read": info["pool"]["bytes_read"]})
+            print(json.dumps(runs[-1]), flush=True)
+        warm_list = [r["e2e_tps_warm_window"] for r in runs]
+        median_tps = sorted(warm_list)[len(warm_list) // 2]
+        summary["runs"] = runs
+        summary["runs_n"] = args.runs
+        summary["median_e2e_tps_warm"] = median_tps
+        # the BINDING gate figure: median across runs of warm-pool E2E throughput
+        summary["gate_2tps"] = bool(median_tps >= 2.0)
+        print(json.dumps({k: v for k, v in summary.items() if k != "runs"}, indent=2),
+              flush=True)
+        print(f"decode protocol ({args.runs} runs, warm pool): median E2E "
+              f"{median_tps:.2f} tok/s -> gate >= 2.0: {summary['gate_2tps']}; "
+              f"per-run warm figures: "
+              f"{', '.join(f'{t:.2f}' for t in warm_list)}; run 1 all-steps mean "
+              f"{runs[0]['e2e_tps_all_steps']:.2f} (first-request figure)", flush=True)
         return summary
 
     # smoke: greedy free run + the teacher-forced NLL of the last prefill position
@@ -191,6 +204,9 @@ def main():
                     help="ttft mode: comma-separated chunk sizes to re-prefill the same "
                          "prompt with, printing the per-phase profile of each "
                          "(e.g. 256,512,1024,2048)")
+    ap.add_argument("--runs", type=int, default=5,
+                    help="decode mode: warm-pool protocol runs; the gate figure is the "
+                         "median across runs of warm-window E2E throughput")
     ap.add_argument("--pool-records", type=int, default=None,
                     help="CLOCK pool slots; defaults per mode: 336 for ttft (prefill "
                          "streams its own pools), 1024 for smoke, 4300 for decode "
