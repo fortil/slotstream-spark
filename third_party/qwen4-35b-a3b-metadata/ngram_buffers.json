@@ -1,0 +1,22 @@
+{
+  "source": "model-00033-of-00033.safetensors of Qwen/Qwen4-35B-A3B at revision 849378c8db0d4537b7c6731738147378729d8920",
+  "read": "2026-12-04, 35 int64 values at file offsets 81472 to 81752 of the downloaded shard (header length 81464, so the first tensor starts at 81472)",
+  "layer_multipliers": {
+    "tensor": "model.language_model.layers.1.ple.ple_embedding.layer_multipliers",
+    "shape": [3],
+    "file_offset": 81472,
+    "values": [23703573157769, 20109073645365, 8052911324071]
+  },
+  "ngram_heads_offsets": {
+    "tensor": "model.language_model.layers.1.ple.ple_embedding.ngram_heads_offsets",
+    "shape": [16],
+    "file_offset": 81496,
+    "values": [0, 10000019, 20000098, 30000201, 40000322, 50000461, 60000602, 70000771, 80000960, 90001183, 100001412, 110001659, 120001912, 130002173, 140002444, 150002747]
+  },
+  "ngram_heads_vocab_sizes": {
+    "tensor": "model.language_model.layers.1.ple.ple_embedding.ngram_heads_vocab_sizes",
+    "shape": [16],
+    "file_offset": 81624,
+    "values": [10000019, 10000079, 10000103, 10000121, 10000139, 10000141, 10000169, 10000189, 10000223, 10000229, 10000247, 10000253, 10000261, 10000271, 10000303, 10000339]
+  }
+}

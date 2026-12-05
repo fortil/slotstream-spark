@@ -1,0 +1,2 @@
+Hugging Face transformers tag v5.26.0, commit 29794f6f32e02c53c7ef47e0435fe51e5dd569cb, src/transformers/models/qwen4_moe/
+Downloaded 2026-12-04. On that date modeling_qwen4_moe.py and configuration_qwen4_moe.py were byte-identical at main and at the tag.

@@ -1,0 +1,3 @@
+# Vendored upstream files are evidence: keep their bytes as fetched, with no line-ending conversion.
+third_party/qwen4-35b-a3b-metadata/** -text
+third_party/transformers-5.26.0-qwen4_moe/** -text
