@@ -33,6 +33,7 @@ transiently, which is the IO term of the TTFT model); decode fills it through si
 preads (`MixBLoader.expert_records`).
 """
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import torch
 
@@ -142,6 +143,10 @@ class MixBRecordSource:
 
     def layer_pool(self, pool_layer: int) -> torch.Tensor:
         return self.loader.pool_layer_streamed(pool_layer, device="cuda")
+
+    def layer_pool_host(self, pool_layer: int) -> torch.Tensor:
+        """Host-only read (the prefetch thread's job); the caller uploads once."""
+        return self.loader.pool_layer_host(pool_layer)
 
 
 class Step37Pool:
@@ -302,32 +307,49 @@ class Step37Engine:
         z = dict(dtype=torch.bfloat16, device=self.device)
         lin_k = {l: torch.empty(t_total, HKV, D, **z) for l in STEP37.sliding_layers}
         lin_v = {l: torch.empty(t_total, HKV, D, **z) for l in STEP37.sliding_layers}
-        for l in range(STEP37.num_layers):
-            kind = "full" if l in STEP37.full_layers else "sliding"
-            cos, sin = (self.cos_full, self.sin_full) if kind == "full" else \
-                       (self.cos_sl, self.sin_sl)
-            if kind == "full":
-                kc, vc = self.full_k[l], self.full_v[l]
-            else:
-                # the prefill layout: linear full history (a chunk cannot write the ring)
-                kc, vc = lin_k[l], lin_v[l]
-            pool = None
-            if l in STEP37.moe_layers:
-                t1 = time.perf_counter()
-                pool = self.source.layer_pool(self._pool_idx[l])
-                if profile is not None:
-                    profile["pool_stream"] = profile.get("pool_stream", 0.0) \
-                        + time.perf_counter() - t1
-            for c0 in range(0, t_total, chunk):
-                t = min(chunk, t_total - c0)
-                h[c0:c0 + t] = self._prefill_chunk(h[c0:c0 + t], w["layers"][l], kc, vc,
-                                                   c0, kind, cos, sin, pool,
-                                                   self._limit_e[l], self._limit_s[l],
-                                                   profile)
-            del pool
-            # no torch.cuda.empty_cache() here: the allocator reuses the same 3.5 GiB
-            # transient block for the next layer (the preflight budget already counts one
-            # layer pool as resident), and the per-layer sweep cost 6-15 s per 8K prefill
+        # prefetch pipeline: the NEXT MoE layer's record bytes stream from disk on a
+        # worker thread while the current layers compute; only the single upload stays
+        # on the main path (the disk term hides behind compute instead of adding to it)
+        moe_seq = [l for l in range(STEP37.num_layers) if l in STEP37.moe_layers]
+        pipe = ThreadPoolExecutor(max_workers=1)
+        pending = None
+        if moe_seq:
+            pending = pipe.submit(self.source.layer_pool_host, self._pool_idx[moe_seq[0]])
+        try:
+            for l in range(STEP37.num_layers):
+                kind = "full" if l in STEP37.full_layers else "sliding"
+                cos, sin = (self.cos_full, self.sin_full) if kind == "full" else \
+                           (self.cos_sl, self.sin_sl)
+                if kind == "full":
+                    kc, vc = self.full_k[l], self.full_v[l]
+                else:
+                    # the prefill layout: linear full history (a chunk cannot write the ring)
+                    kc, vc = lin_k[l], lin_v[l]
+                pool = None
+                if l in STEP37.moe_layers:
+                    t1 = time.perf_counter()
+                    host = pending.result() if pending is not None else \
+                        self.source.layer_pool_host(self._pool_idx[l])
+                    if profile is not None:
+                        profile["pool_wait"] = profile.get("pool_wait", 0.0) \
+                            + time.perf_counter() - t1
+                    pool = host.to(self.device)
+                    del host
+                    if profile is not None:
+                        profile["pool_upload"] = profile.get("pool_upload", 0.0) \
+                            + time.perf_counter() - t1
+                    nxt = next((m for m in moe_seq if m > l), None)
+                    pending = pipe.submit(self.source.layer_pool_host,
+                                          self._pool_idx[nxt]) if nxt is not None else None
+                for c0 in range(0, t_total, chunk):
+                    t = min(chunk, t_total - c0)
+                    h[c0:c0 + t] = self._prefill_chunk(h[c0:c0 + t], w["layers"][l], kc, vc,
+                                                       c0, kind, cos, sin, pool,
+                                                       self._limit_e[l], self._limit_s[l],
+                                                       profile)
+                del pool
+        finally:
+            pipe.shutdown(wait=False)
         # handoff: each sliding ring receives the last min(512, T) rows (row p % 512); the
         # rows older than the window are simply dropped, decode never looks at them
         t3 = time.perf_counter()

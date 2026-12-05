@@ -107,6 +107,9 @@ class _AliasSource:
     def layer_pool(self, pool_layer):
         return self.gpu.repeat(STEP37.num_experts // 8, 1)
 
+    def layer_pool_host(self, pool_layer):
+        return self.cpu.repeat(STEP37.num_experts // 8, 1)
+
 
 class _ZeroSource:
     def fetch(self, pool_layer, experts):
