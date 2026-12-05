@@ -31,6 +31,8 @@ from slotstream_spark.runtime.step37_engine import (
     DM12_FLOOR_MIB, RECORD_BYTES, Step37Engine, preflight_decide, preflight_need_mib)
 
 MIB = 2 ** 20
+NEIGHBOR_BASELINE_GTT_MIB = 35_462   # the resident service's resting GTT footprint
+NEIGHBOR_SLACK_MIB = 4_538           # allow the idle jitter; above this it is serving
 
 
 def _free_mem_mib() -> int:
@@ -41,25 +43,43 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
+def _gtt_used_mib() -> int:
+    total = 0
+    for card in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
+        try:
+            total += int(card.read_text()) // 1024
+        except OSError:
+            pass
+    return total
+
+
 def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int,
                chunk: int) -> dict:
     parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk)
     free = _free_mem_mib()
-    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB)
+    gtt = _gtt_used_mib()
+    # two guards: the byte budget against free memory, and the neighbor's LIVE footprint
+    # - its KV pool grows from a ~34.7 GiB resting baseline to ~99 GiB under serving
+    # load, and a run started during a burst gets OOM-killed mid-flight no matter what
+    # the start-time free memory said
+    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB) and \
+        gtt <= NEIGHBOR_BASELINE_GTT_MIB + NEIGHBOR_SLACK_MIB
     line = (f"preflight[{mode}]: need {parts['need_mib']} MiB (residents "
             f"{parts['residents_mib']} + pool {pool_records} x {RECORD_BYTES // MIB} MiB "
             f"+ full caches {parts['full_caches_mib']} + prompt {parts['prompt_mib']} + "
             f"transient layer pool/staging {parts['transient_mib']} + chunk workspaces "
             f"{parts['workspace_mib']} + rings {parts['ring_mib']} + slack 512, exact "
-            f"bytes ceil-rounded) vs free {free} MiB - {DM12_FLOOR_MIB} floor -> "
-            f"{'OK' if ok else 'REFUSED'}")
+            f"bytes ceil-rounded) vs free {free} MiB - {DM12_FLOOR_MIB} floor, GTT "
+            f"{gtt} MiB vs neighbor baseline {NEIGHBOR_BASELINE_GTT_MIB} + "
+            f"{NEIGHBOR_SLACK_MIB} slack -> {'OK' if ok else 'REFUSED'}")
     print(line, flush=True)
     if not ok:
         raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max / "
-                         "--prompt-tokens / --chunk or free the host (DM12 keeps a "
-                         "12 GiB OS floor)")
+                         "--prompt-tokens / --chunk, free the host, or WAIT - a GTT "
+                         "above the neighbor baseline means it is serving and will "
+                         "grow further (DM12 keeps a 12 GiB OS floor)")
     return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": DM12_FLOOR_MIB,
-            "parts": parts}
+            "gtt_mib": gtt, "parts": parts}
 
 
 def _prompt_ids(args, n: int) -> torch.Tensor:
