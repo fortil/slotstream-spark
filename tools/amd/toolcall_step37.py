@@ -196,10 +196,11 @@ def value_matches(a: str, b: str, param_type: str | None = None) -> tuple:
 
 def gate_compare(engine_blocks, bf16_blocks) -> dict:
     """The DM7_3 verdict over the parsed block lists (aligned by prompt index). A row
-    passes when both sides parse to the same function name with semantically equal
-    arguments, or when BOTH sides produce no block (the same free-run behavior - the gate
-    measures quantization divergence, not tool-calling success on ambiguous prompts).
-    The gate passes only when every prompt of the canonical 21 set was run and passed."""
+    passes only when BOTH sides parse to the same function name with semantically equal
+    arguments. When neither side produces a block that is a third state (both declined
+    the call): not a quantization divergence, but NOT a pass either - a hard gate that
+    passes with zero tool calls is fail-open. The gate passes only when every prompt of
+    the canonical 21 set both ran and passed."""
     assert len(engine_blocks) == len(bf16_blocks)
     rows = []
     for i, (eng, ref) in enumerate(zip(engine_blocks, bf16_blocks)):
@@ -207,7 +208,7 @@ def gate_compare(engine_blocks, bf16_blocks) -> dict:
         pe, pr = parse_block(eng.get("text", "")), parse_block(ref.get("text", ""))
         if pe is None or pr is None:
             rows.append({"prompt": i, "domain": name, "parseable": False,
-                         "ok": pe is None and pr is None})
+                         "ok": False, "no_call": pe is None and pr is None})
             continue
         name_ok = pe[0] == pr[0]
         keys = set(pe[1]) | set(pr[1])
@@ -217,7 +218,8 @@ def gate_compare(engine_blocks, bf16_blocks) -> dict:
                      "function": pe[0], "name_ok": name_ok, "args_ok": args_ok,
                      "ok": name_ok and args_ok, "args": pe[1]})
     passed = sum(1 for r in rows if r["ok"])
-    return {"rows": rows, "passed": passed, "total": len(rows),
+    no_call = sum(1 for r in rows if r.get("no_call"))
+    return {"rows": rows, "passed": passed, "no_call": no_call, "total": len(rows),
             "gate_pass": passed == len(TOOL_DOMAINS) == len(rows)}
 
 

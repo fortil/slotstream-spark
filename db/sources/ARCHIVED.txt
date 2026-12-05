@@ -86,3 +86,4 @@
 20261204T2340-familias-step-h3-s09-prefill
 20261204T2350-familias-step-h3-quality
 20261205T0040-familias-step-h3-workloads
+2026-12-05T2030-familias-step-h4-measurements: raw captures of the first serving measurement round (H4) — battery-inner, baseline-inner, smoke-inner, ttft-inner, decode-inner, toolcall-inner, engine-fix-inner x2 (fix rounds), engine-tests-h4, the Mac wrappers (battery-full-h4, baseline-check, serve-smoke-full, serve-smoke-out, ttft-8k, decode-e2e, toolcall-engine), and blocks_engine.json (the 21 free-run engine completions of the tool-call gate). Location: .tasky/precheck/2026-12-05-h4-measurements/

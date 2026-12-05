@@ -115,15 +115,27 @@ def run(args):
     if args.mode == "decode":
         tokens, info = engine.generate(ids, args.max_new, chunk=args.chunk)
         summary.update(info)
-        tps = info["tokens_per_s"]
-        summary["gate_2tps"] = bool(tps is not None and tps >= 2.0)
+        steps = info["steps_s"]
+        warmup = args.max_new // 5
+        measured = steps[warmup - 1:]     # aligned with the pool counters (205 steps at
+        # max_new 256: measure from i = warmup, whose index is i-1)
+        warm_tps = len(measured) / sum(measured) if measured else 0.0
+        all_tps = len(steps) / sum(steps) if steps else 0.0
+        p90 = sorted(measured)[int(len(measured) * 0.9)] if measured else 0.0
+        summary["e2e_tps_warm_window"] = warm_tps
+        summary["e2e_tps_all_steps"] = all_tps
+        summary["p90_step_ms"] = p90 * 1000
+        # per-run figure; the BINDING gate is the median across >= 5 warm-pool runs of the
+        # 8K/32K cell (familias-vara-e2e) - run that protocol before citing a pass anywhere
+        summary["gate_2tps_warm_per_run"] = bool(warm_tps >= 2.0)
+        summary["gate_2tps"] = summary["gate_2tps_warm_per_run"]
         print(json.dumps(summary, indent=2), flush=True)
         median_ms = (info["median_step_s"] * 1000) if info["median_step_s"] is not None else 0.0
-        print(f"decode steady state: median {median_ms:.0f} ms/step, "
-              f"{(tps if tps is not None else 0.0):.2f} tok/s E2E, pool hit rate "
-              f"{info['pool']['hit_rate']:.3f} ({info['pool']['misses']} misses, "
-              f"{info['pool']['bytes_read'] / 2 ** 30:.2f} GiB read), gate >= 2 tok/s: "
-              f"{summary['gate_2tps']}", flush=True)
+        print(f"decode: warm-window E2E {warm_tps:.2f} tok/s (gate >= 2.0 per run: "
+              f"{summary['gate_2tps_warm_per_run']}), all-steps mean {all_tps:.2f} "
+              f"(first-request figure), median step {median_ms:.0f} ms, p90 {p90 * 1000:.0f} ms, "
+              f"pool hit rate {info['pool']['hit_rate']:.3f} ({info['pool']['misses']} misses, "
+              f"{info['pool']['bytes_read'] / 2 ** 30:.2f} GiB read)", flush=True)
         return summary
 
     # smoke: greedy free run + the teacher-forced NLL of the last prefill position

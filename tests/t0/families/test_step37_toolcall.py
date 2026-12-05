@@ -63,14 +63,15 @@ def test_gate_compare_aggregates():
     assert len(verdict["rows"]) == 3
 
 
-def test_gate_compare_counts_agreement_on_both_missing_blocks():
-    """If BOTH sides produce no block (e.g. both ask a clarifying question on an
-    ambiguous prompt), that is agreement, not quantization divergence."""
-    eng = [{"text": "Could you provide the exact date?"} for _ in range(2)]
-    bf = [{"text": "Could you tell me the exact date you mean?"} for _ in range(2)]
+def test_gate_compare_both_no_block_is_a_third_state_not_a_pass():
+    """Both sides declining the call is reported separately and never passes the gate -
+    a hard gate that passes with zero tool calls is fail-open."""
+    eng = [{"text": "Could you provide the exact date?"} for _ in range(3)]
+    bf = [{"text": "Could you tell me the exact date you mean?"} for _ in range(3)]
     verdict = tc.gate_compare(eng, bf)
-    assert verdict["rows"][0]["ok"] and verdict["rows"][1]["ok"]
-    assert not verdict["rows"][0]["parseable"]
+    assert verdict["no_call"] == 3
+    assert verdict["passed"] == 0 and not verdict["gate_pass"]
+    assert not any(r["ok"] for r in verdict["rows"])
 
 
 def test_fixtures_are_canonical():
