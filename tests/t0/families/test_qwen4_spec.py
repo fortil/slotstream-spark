@@ -130,7 +130,9 @@ def test_config_json_agrees_with_the_spec():
     assert QWEN4.hc_norm_group_size == QWEN4.hidden_size
     assert cfg["vocab_size"] == QWEN4.vocab_size == 248_320
     assert cfg["max_position_embeddings"] == QWEN4.max_positions == 1_048_576
-    assert QWEN4.serving_window < QWEN4.max_positions, "the caches are built for the window, not the limit"
+    assert QWEN4.serving_window == 32_768 and QWEN4.serving_window < QWEN4.max_positions
+    assert (QWEN4.serving_window * qwen4.kv_bytes_per_position() == 671_088_640
+            and qwen4.indexer_bytes(QWEN4.serving_window) == 20_971_520), "caches at the window, not the 1M limit"
     assert cfg["tie_word_embeddings"] is False
     assert cfg["linear_num_key_heads"] == QWEN4.gdn_key_heads
     assert cfg["linear_num_value_heads"] == QWEN4.gdn_value_heads
@@ -181,9 +183,9 @@ def test_record_layout_is_the_packaging_decision():
     for bits in (4, 6, 8):
         layout = qwen4.expert_record_layout(bits)
         assert layout.blocks * 4096 == layout.bytes_total
-    with pytest.raises(ValueError):            # a piece that is not 4096-aligned is refused
+    with pytest.raises(ValueError, match="not 4096-aligned"):
         ExpertRecordLayout(bytes_total=8192, alignment=4096, pieces=(("gate.weight", 0, 4095),))
-    with pytest.raises(ValueError):            # so is a gap between two pieces
+    with pytest.raises(ValueError, match="pieces must be contiguous"):
         ExpertRecordLayout(bytes_total=8192, alignment=4096, pieces=(("a", 0, 4096), ("b", 8192, 4096)))
 
 
@@ -339,7 +341,7 @@ def test_parameter_counts_reconcile_with_the_tensor_table():
         "routed_experts": 32_212_254_720, "ngram_table": 20_480_458_752, "embed": 1_017_118_720,
         "hyper_connection": 343_023_616, "gdn": 1_011_553_920, "attention": 285_744_640,
         "shared_expert": 125_911_040, "router": 20_971_520, "ple": 21_028_864}
-    assert qwen4.resident_parameters() == 2_825_352_320 and qwen4.raw_bf16_parameters() == 42_431_616
+    assert qwen4.resident_parameters() == 2_825_352_320 and qwen4.raw_bf16_parameters() == 550_990_976
     rows = _tensors()
     assert len(rows) == 1_466 and len({r["name"] for r in rows}) == 1_466
     numel, byte_count, tensors = {}, {}, {}
@@ -348,9 +350,9 @@ def test_parameter_counts_reconcile_with_the_tensor_table():
         numel[cls] = numel.get(cls, 0) + int(r["numel"])
         byte_count[cls] = byte_count.get(cls, 0) + int(r["bytes"])
         tensors[cls] = tensors.get(cls, 0) + 1
-    assert numel == {"routed_experts": 32_212_254_720, "ngram_table": 20_480_458_752, "affine": 2_782_920_704,
-                     "raw_bf16": 42_431_616, "ngram_buffers": 35, "excluded": 1_305_196_016}
-    assert tensors["affine"] == 416 and tensors["raw_bf16"] == 475
+    assert numel == {"routed_experts": 32_212_254_720, "ngram_table": 20_480_458_752, "affine": 2_274_361_344,
+                     "raw_bf16": 550_990_976, "ngram_buffers": 35, "excluded": 1_305_196_016}
+    assert tensors["affine"] == 415 and tensors["raw_bf16"] == 476
     gates = [r for r in rows if r["name"].endswith("block_inject_weight.weight") and not r["name"].startswith("mtp.")]
     assert len(gates) == 80 and {r["shape"] for r in gates} == {"4x8192"}
     assert {qwen4.storage_class(r["name"]) for r in gates} == {"raw_bf16"}, "residual write gates stay bf16"
@@ -361,7 +363,7 @@ def test_parameter_counts_reconcile_with_the_tensor_table():
     assert sum(byte_count.values()) == 113_646_523_896
     assert byte_count["ngram_buffers"] == 280 and sum(byte_count.values()) - 280 == 2 * (sum(numel.values()) - 35)
     assert byte_count["excluded"] == 2 * (446_571_248 + 858_624_768), "vision tower and the MTP layer"
-    assert qwen4.resident_bytes() == numel["affine"] * 17 // 16 + 2 * numel["raw_bf16"] == 3_041_716_480
+    assert qwen4.resident_bytes() == numel["affine"] * 17 // 16 + 2 * numel["raw_bf16"] == 3_518_490_880
 
 
 def test_memory_plan_under_the_dm12_ceiling():
@@ -375,9 +377,9 @@ def test_memory_plan_under_the_dm12_ceiling():
         assert qwen4.ngram_table_bytes(bits, group) == rows * row
     plan = qwen4.pool_chunks(USABLE)
     assert plan["record_bytes"] == 2_555_904 and plan["records_per_chunk"] == 420
-    assert plan["fixed_bytes"] == 10_240_764_160, "residents, states, caches at 32K and the 6 GiB allowance"
+    assert plan["fixed_bytes"] == 10_717_538_560, "residents, states, caches at 32K and the 6 GiB allowance"
     assert plan["chunks"] == 25 and plan["slots"] == 10_500 and plan["all_experts_resident"]
-    assert plan["need_bytes"] == 53_724_682_496 and plan["spare_bytes"] == USABLE - plan["need_bytes"]
+    assert plan["need_bytes"] == 54_201_456_896 and plan["spare_bytes"] == USABLE - plan["need_bytes"]
     # every (table, experts) pair of the decision record under the same fixed terms
     fixed = plan["fixed_bytes"]
     expected = {(16, 64, 6): (25, fixed + rows * 256 + 25 * chunk),
@@ -391,12 +393,12 @@ def test_memory_plan_under_the_dm12_ceiling():
         got = qwen4.pool_chunks(USABLE, ngram_bits, expert_bits, ngram_group_size=group)
         assert (got["chunks"], got["need_bytes"]) == (need_chunks, need), (ngram_bits, group, expert_bits)
         assert got["all_experts_resident"]
-    bf16 = qwen4.pool_chunks(USABLE, 16)        # the bf16 table barely fits: 1.31 GiB left
-    assert bf16["spare_bytes"] == 1_411_667_712
+    bf16 = qwen4.pool_chunks(USABLE, 16)        # the bf16 table barely fits: 0.87 GiB left
+    assert bf16["spare_bytes"] == 934_893_312
     # a tighter window: the table decides how much is left for the experts
-    assert _chunks(40 * GIB, 16) == 0 and _chunks(40 * GIB, 6) == 14
+    assert _chunks(40 * GIB, 16) == 0 and _chunks(40 * GIB, 8) == 9 and _chunks(40 * GIB, 6) == 14
     assert _chunks(40 * GIB, 4, 32) == 18 and _chunks(40 * GIB, 4) == 19
-    assert _chunks(60 * GIB, 16) == 12 and _chunks(60 * GIB, 6) == 25
+    assert _chunks(60 * GIB, 16) == 11 and _chunks(60 * GIB, 6) == 25
     # under 26 GiB usable only the 4-bit tables still start a pool, and under 21 GiB none does
     assert _chunks(26 * GIB, 6) == 0 and _chunks(26 * GIB, 4, 32) == 4 and _chunks(26 * GIB, 4) == 5
     assert _chunks(24 * GIB, 4, 32) == 2 and _chunks(24 * GIB, 4) == 3

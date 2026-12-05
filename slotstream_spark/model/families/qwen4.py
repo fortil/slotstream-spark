@@ -21,11 +21,15 @@ freezes:
   hyper-connection norms are grouped per stream (2048), like the PLE norms.
 - The checkpoint stores every ordinary norm weight unfolded (`w`, not `1 + w`). The Qwen3.8
   consumers expect the folded weight: `reference_torch.rmsnorm` and `model/layers.py` multiply by
-  `1 + w`, and `kernels/vendored.gemma_weight` subtracts 1 from a weight that an MLX conversion
-  already folded. Each consumer has to get its convention computed once in fp32 from the raw bf16
-  `w`; folding in bf16 rounds twice.
-- `hidden_act` is silu in every place it is read: the expert and shared SwiGLU, the GDN conv and
-  the PLE conv.
+  the weight they receive, which must be `1 + w` computed in fp32 from the raw `w`
+  (`1.0 + w.float()`, as the official modeling writes it), and `kernels/vendored.gemma_weight`
+  subtracts 1 from a weight that an MLX conversion already folded. Each consumer gets its
+  convention computed once in fp32; folding in bf16 rounds twice and loses weights near zero
+  (`1 + w` in bf16 has a spacing of 2^-7 near 1). One golden per ordinary norm class must fail
+  when the fold is done in bf16.
+- `hidden_act` is silu in every place it is read: the expert and shared SwiGLU and the GDN conv.
+  The PLE conv hardcodes `"silu"` instead of reading the field, and the GDN output gate takes
+  `output_gate_type` first and only falls back to `hidden_act`.
 - No final norm: the last hyper-connection mixer feeds `lm_head` directly.
 - Text-only RoPE: theta 10,000,000 on the first 64 of 256 dims, rotate-half, no scaling, in the
   attention and in the indexer (64 of its 128 dims).
@@ -107,11 +111,14 @@ TOOL_PARAMETER_BLOCK = "<parameter={key}>\n{value}\n</parameter>\n"
 # Checkpoint tensors that the proposed policy keeps in bf16. The router gates, the shared-expert gate,
 # the residual write gates (`block_inject_weight`, 80 tensors of 32,768 values), the GDN `in_proj_a`
 # and `in_proj_b` and the indexer projection are the bf16 list the community card gives for the
-# sibling model (`third_party/qwen38-flash-next-metadata/MODEL_CARD.md`). The norms and the conv
-# taps stay bf16 because no affine kernel in the repo handles them as 2-D weights. A name matches
-# once its layer prefix is removed.
+# sibling model (`third_party/qwen38-flash-next-metadata/MODEL_CARD.md`). The token embedding joins
+# them raw: at 8-bit g64 it saves 476,774,400 B of disk and nothing of RAM (both load paths end in
+# the same bf16 resident), and raw it verifies byte for byte against the checkpoint and leaves the
+# layer-0 input unrounded. The norms and the conv taps stay bf16 because no affine kernel in the
+# repo handles them as 2-D weights. A name matches once its layer prefix is removed.
 _LAYER_PREFIX = re.compile(r"^model\.language_model\.layers\.\d+\.")
 _RAW_BF16_SUFFIXES = (
+    "embed_tokens.weight",
     "attn_hyper_connection.hc_norm.weight", "mlp_hyper_connection.hc_norm.weight",
     "hyper_connection_mixer.hc_norm.weight",
     "attn_hyper_connection.block_inject_weight.weight",
@@ -197,7 +204,8 @@ def raw_bf16_parameters() -> int:
     attn = len(_ATTN) * (2 * _HEAD_DIM + 2 * _INDEX_DIM + (_INDEX_HEADS + 1) * _INDEX_DIM * _HIDDEN)
     ple = _CONV_KERNEL * _HC_STREAM + 3 * _HC_STREAM
     write_gates = 2 * _LAYERS * _HC_COUNT * _HC_STREAM          # block_inject_weight, two per layer
-    return hc_norms + gdn + attn + _LAYERS * (_EXPERTS + 1) * _HIDDEN + ple + write_gates
+    embed = _VOCAB * _HIDDEN                                    # embed_tokens.weight, raw bf16
+    return embed + hc_norms + gdn + attn + _LAYERS * (_EXPERTS + 1) * _HIDDEN + ple + write_gates
 
 
 def storage_class(name: str) -> str:
