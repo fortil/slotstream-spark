@@ -59,8 +59,18 @@ def test_gate_compare_aggregates():
     assert verdict["passed"] == 2 and not verdict["gate_pass"]   # 3 of 21 run: no pass
     assert verdict["rows"][0]["parseable"] and verdict["rows"][0]["name_ok"]
     assert verdict["rows"][1]["args_ok"]            # limit 20 == 20.0
-    assert not verdict["rows"][2].get("parseable", False)
+    assert not verdict["rows"][2]["ok"]             # block on one side only = divergence
     assert len(verdict["rows"]) == 3
+
+
+def test_gate_compare_counts_agreement_on_both_missing_blocks():
+    """If BOTH sides produce no block (e.g. both ask a clarifying question on an
+    ambiguous prompt), that is agreement, not quantization divergence."""
+    eng = [{"text": "Could you provide the exact date?"} for _ in range(2)]
+    bf = [{"text": "Could you tell me the exact date you mean?"} for _ in range(2)]
+    verdict = tc.gate_compare(eng, bf)
+    assert verdict["rows"][0]["ok"] and verdict["rows"][1]["ok"]
+    assert not verdict["rows"][0]["parseable"]
 
 
 def test_fixtures_are_canonical():
