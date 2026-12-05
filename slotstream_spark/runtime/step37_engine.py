@@ -276,11 +276,14 @@ class Step37Engine:
 
     # ---- prefill -----------------------------------------------------------
 
-    def prefill(self, ids, chunk: int = 256) -> torch.Tensor:
+    def prefill(self, ids, chunk: int = 256, profile: dict | None = None) -> torch.Tensor:
         """Run the prompt (positions 0..T-1) through the 45 layers with the linear-cache
         path, hand the sliding caches off to the rings, return the last position's logits
         [V] fp32. Layer-major with the whole hidden stream resident (bf16 [T, H], ~67 MB
-        at 8K) so each MoE layer streams its expert pool from experts.bin exactly once."""
+        at 8K) so each MoE layer streams its expert pool from experts.bin exactly once.
+        When `profile` is a dict, per-phase wall-clock seconds are accumulated into it
+        (embed, pool_stream, proj, attn, moe, dense, handoff, empty_cache, lm_head) —
+        timing only, never a numeric change."""
         if chunk < 1:
             raise ValueError("chunk must be >= 1")
         if self.pos != 0:
@@ -292,7 +295,10 @@ class Step37Engine:
         if t_total > self.pos_max:
             raise ValueError(f"prompt of {t_total} tokens past pos_max {self.pos_max}")
         w = self.weights
+        t0 = time.perf_counter()
         h = w["embed"][ids_t]
+        if profile is not None:
+            profile["embed"] = profile.get("embed", 0.0) + time.perf_counter() - t0
         z = dict(dtype=torch.bfloat16, device=self.device)
         lin_k = {l: torch.empty(t_total, HKV, D, **z) for l in STEP37.sliding_layers}
         lin_v = {l: torch.empty(t_total, HKV, D, **z) for l in STEP37.sliding_layers}
@@ -305,17 +311,26 @@ class Step37Engine:
             else:
                 # the prefill layout: linear full history (a chunk cannot write the ring)
                 kc, vc = lin_k[l], lin_v[l]
-            pool = self.source.layer_pool(self._pool_idx[l]) if l in STEP37.moe_layers else None
+            pool = None
+            if l in STEP37.moe_layers:
+                t1 = time.perf_counter()
+                pool = self.source.layer_pool(self._pool_idx[l])
+                if profile is not None:
+                    profile["pool_stream"] = profile.get("pool_stream", 0.0) \
+                        + time.perf_counter() - t1
             for c0 in range(0, t_total, chunk):
                 t = min(chunk, t_total - c0)
                 h[c0:c0 + t] = self._prefill_chunk(h[c0:c0 + t], w["layers"][l], kc, vc,
                                                    c0, kind, cos, sin, pool,
-                                                   self._limit_e[l], self._limit_s[l])
-            if pool is not None:
-                del pool
-                torch.cuda.empty_cache()
+                                                   self._limit_e[l], self._limit_s[l],
+                                                   profile)
+            del pool
+            # no torch.cuda.empty_cache() here: the allocator reuses the same 3.5 GiB
+            # transient block for the next layer (the preflight budget already counts one
+            # layer pool as resident), and the per-layer sweep cost 6-15 s per 8K prefill
         # handoff: each sliding ring receives the last min(512, T) rows (row p % 512); the
         # rows older than the window are simply dropped, decode never looks at them
+        t3 = time.perf_counter()
         n = min(WINDOW, t_total)
         p = torch.arange(t_total - n, t_total, device=self.device)
         rows = p % WINDOW
@@ -324,8 +339,14 @@ class Step37Engine:
             self.ring_v[l].index_copy_(0, rows, lin_v[l][p])
         del lin_k, lin_v
         torch.cuda.empty_cache()
+        if profile is not None:
+            profile["handoff"] = profile.get("handoff", 0.0) + time.perf_counter() - t3
         self.pos = t_total
-        return self._lm_head(h[t_total - 1].unsqueeze(0))
+        t4 = time.perf_counter()
+        out = self._lm_head(h[t_total - 1].unsqueeze(0))
+        if profile is not None:
+            profile["lm_head"] = profile.get("lm_head", 0.0) + time.perf_counter() - t4
+        return out
 
     # ---- decode ------------------------------------------------------------
 
@@ -389,13 +410,15 @@ class Step37Engine:
     # ---- pieces ------------------------------------------------------------
 
     def _prefill_chunk(self, x, r, kcache, vcache, pos0, kind, cos, sin, pool,
-                       limit_e, limit_s):
+                       limit_e, limit_s, profile=None):
         """One prompt chunk through one decoder layer - the quality-harness composition:
         linear cache write, `attn_prefill` (cache_ring=False), fused 6-bit MoE over the
-        transient per-layer pool. x bf16 [T, H] in, bf16 [T, H] out."""
+        transient per-layer pool. x bf16 [T, H] in, bf16 [T, H] out. `profile`, when a
+        dict, collects per-phase wall-clock seconds (timing only, no numeric change)."""
         t_len = x.shape[0]
         hq = r["q_proj"].n // D
         ct, st = cos[pos0:pos0 + t_len][:, None, :], sin[pos0:pos0 + t_len][:, None, :]
+        t5 = time.perf_counter()
         normed = ops.rms_norm(x, r["in_norm"])
         q = gemm(normed, r["q_proj"]).to(torch.bfloat16).reshape(t_len, hq, D)
         k = gemm(normed, r["k_proj"]).to(torch.bfloat16).reshape(t_len, HKV, D)
@@ -406,16 +429,26 @@ class Step37Engine:
         q, k = ops.rope_apply(q, k, ct, st)
         kcache[pos0:pos0 + t_len] = k
         vcache[pos0:pos0 + t_len] = v
+        if profile is not None:
+            profile["proj"] = profile.get("proj", 0.0) + time.perf_counter() - t5
+        t6 = time.perf_counter()
         att = torch.empty(t_len, hq, D, dtype=torch.float32, device=self.device)
         attn_prefill(q.contiguous(), kcache, vcache, gate, att, pos0,
                      window=WINDOW if kind == "sliding" else 0, cache_ring=False)
         o = gemm(att.to(torch.bfloat16).reshape(t_len, hq * D), r["o_proj"])
         x = (x.float() + o).to(torch.bfloat16)
+        if profile is not None:
+            key = f"attn_{kind}"
+            profile[key] = profile.get(key, 0.0) + time.perf_counter() - t6
+        t7 = time.perf_counter()
         normed2 = ops.rms_norm(x, r["post_norm"])
         if pool is None:
             g = ops.silu_clamp(gemm(normed2, r["mlp_gate_proj"]).to(torch.bfloat16),
                                gemm(normed2, r["mlp_up_proj"]).to(torch.bfloat16), limit_e)
-            return (x.float() + gemm(g, r["mlp_down_proj"])).to(torch.bfloat16)
+            out = (x.float() + gemm(g, r["mlp_down_proj"])).to(torch.bfloat16)
+            if profile is not None:
+                profile["dense"] = profile.get("dense", 0.0) + time.perf_counter() - t7
+            return out
         ids, wt = ops.router_top8_batch(normed2, r["router"], r["router_bias"])
         slots = ids.reshape(-1).contiguous()
         row_token = torch.arange(t_len, dtype=torch.int32, device=self.device) \
@@ -427,7 +460,10 @@ class Step37Engine:
         acc = combine_rank_order(out_rows, t_len, TOPK)
         acc = acc + shared_expert(normed2, r["share_gate_proj"], r["share_up_proj"],
                                   r["share_down_proj"], limit=limit_s)
-        return (x.float() + acc).to(torch.bfloat16)
+        out = (x.float() + acc).to(torch.bfloat16)
+        if profile is not None:
+            profile["moe"] = profile.get("moe", 0.0) + time.perf_counter() - t7
+        return out
 
     def _decode_layer(self, x, r, l, p, limit_e, limit_s):
         """One token through one decoder layer at absolute position p - the steploop

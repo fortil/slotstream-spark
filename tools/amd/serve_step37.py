@@ -101,6 +101,24 @@ def run(args):
                "preflight": pre}
 
     if args.mode == "ttft":
+        if args.sweep:
+            chunks = [int(c) for c in args.sweep.split(",") if c.strip()]
+            sweeps = []
+            for c in chunks:
+                engine.reset()
+                prof = {}
+                t1 = time.perf_counter()
+                logits = engine.prefill(ids, chunk=c, profile=prof)
+                ttft = time.perf_counter() - t1
+                sweeps.append({"chunk": c, "ttft_s": round(ttft, 2),
+                               "phases_s": {k: round(v, 2) for k, v in sorted(prof.items())},
+                               "first_token": int(logits.argmax())})
+                print(json.dumps(sweeps[-1]), flush=True)
+            summary["sweep"] = sweeps
+            print(json.dumps(summary, indent=2), flush=True)
+            print("sweep done (each entry re-prefills the same prompt; the first entry "
+                  "is the cold one)", flush=True)
+            return summary
         t1 = time.perf_counter()
         logits = engine.prefill(ids, chunk=args.chunk)
         ttft = time.perf_counter() - t1
@@ -169,6 +187,10 @@ def main():
     ap.add_argument("--max-new", type=int, default=None,
                     help="smoke 32, ttft 1 (unused), decode 256")
     ap.add_argument("--chunk", type=int, default=256)
+    ap.add_argument("--sweep", default=None,
+                    help="ttft mode: comma-separated chunk sizes to re-prefill the same "
+                         "prompt with, printing the per-phase profile of each "
+                         "(e.g. 256,512,1024,2048)")
     ap.add_argument("--pool-records", type=int, default=None,
                     help="CLOCK pool slots; defaults per mode: 336 for ttft (prefill "
                          "streams its own pools), 1024 for smoke, 4300 for decode "

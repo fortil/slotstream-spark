@@ -137,6 +137,11 @@ def _attn_prefill(q_ptr, k_ptr, v_ptr, gate_ptr, out_ptr, pos0, t_len,
                 mask=rm[:, None], other=0.0)             # bf16 [BM, D]
     kv_head = h // (HQ // HKV)
     hi = pos0 + t_len                                    # first absolute key NOT visible
+    # every row of THIS tile sits at or before pos0 + (pid_m + 1) * BM - 1, so keys at or
+    # beyond pos0 + (pid_m + 1) * BM are masked for the whole tile; scanning them is a
+    # no-op (a fully masked block leaves the online softmax untouched), so capping hi by
+    # tile is bit-identical and skips the quadratic tail that grows with the chunk
+    hi = min(hi, pos0 + (pid_m + 1) * BM)
     if WINDOW > 0:
         # per-TILE lo: this tile's first row (pid_m * BM) sees nothing older than its own
         # window start, so with BM <= BN the first scanned block always holds a visible key
