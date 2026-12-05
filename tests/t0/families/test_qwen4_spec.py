@@ -1,9 +1,15 @@
 """Qwen4-35B-A3B spec: pure-python checks against the vendored checkpoint metadata, no weights needed.
 
-Every number of the spec was read from the official bf16 checkpoint (config, safetensors headers, the
-three stored n-gram buffers) or computed from that geometry. The tests rebuild each one from the
-vendored files so the spec, the metadata folder and the arithmetic of the memory plan cannot drift
-apart."""
+What runs here: every geometric field of `QWEN4` against the vendored `config.json`, `tensors.csv`
+and `generation_config.json`; the stored n-gram buffers rebuilt from the official formulas; the
+record offsets, the byte counts and the memory plan recomputed from the tensor table; the chat
+format rendered from the compat template. The router, norm and gate literals of the spec are tied
+to lines of the official modeling file by text, because torch is not installed where these run.
+
+What does not run here: the official modeling itself (no golden is executed), the reference encoder
+(no tiktoken and no `tiktoken.model` in the repo), and anything on a GPU. The bit widths of the
+weight policy and the 6 GiB runtime allowance are proposals of the decision record, not facts of
+the checkpoint; the tests pin them so that a change goes through the record."""
 import csv
 import hashlib
 import json
@@ -11,11 +17,16 @@ import math
 import re
 from pathlib import Path
 
+import pytest
+
 from slotstream_spark.model.families import FAMILIES, QWEN4
 from slotstream_spark.model.families import qwen4
 from slotstream_spark.model.ngram_hash import NgramHasher
+from slotstream_spark.model.spec import ExpertRecordLayout
 
-META = Path(__file__).resolve().parents[3] / "third_party" / "qwen4-35b-a3b-metadata"
+VENDORED = Path(__file__).resolve().parents[3] / "third_party"
+META = VENDORED / "qwen4-35b-a3b-metadata"
+MODELING = VENDORED / "transformers-5.26.0-qwen4_moe"
 GIB = 1 << 30
 USABLE = 74 * GIB       # the DM12 ceiling once the 12 GiB floor is left out (familias-dm6-dm12-coexistence.md)
 
@@ -26,6 +37,11 @@ def _config():
 
 def _tensors():
     return list(csv.DictReader((META / "tensors.csv").open()))
+
+
+def _has(name, snippet):
+    """True when a line of a vendored source file holds `snippet`."""
+    return any(snippet in line for line in (VENDORED / name).read_text().splitlines())
 
 
 def _official_buffers(base, heads, vocab, seed):
@@ -76,6 +92,10 @@ def _render(messages, **kwargs):
                                           add_vision_id=False, **kwargs)
 
 
+def _chunks(usable, ngram_bits, group=64):
+    return qwen4.pool_chunks(usable, ngram_bits, 6, ngram_group_size=group)["chunks"]
+
+
 def test_layer_map_and_attention_split():
     assert QWEN4.num_layers == 40 and QWEN4.dense_layers == ()
     assert QWEN4.moe_layers == tuple(range(40)) and QWEN4.pool_layer_map == tuple(range(40))
@@ -104,9 +124,13 @@ def test_config_json_agrees_with_the_spec():
     assert rope["rope_theta"] == QWEN4.rope_theta == 10_000_000 and rope["rope_type"] == "default"
     assert cfg["rms_norm_eps"] == QWEN4.rms_norm_eps == 1e-6, "Qwen4 needs 1e-6, not the 1e-5 of backend_ops"
     assert cfg["output_gate_type"] == QWEN4.gdn_output_gate == "sigmoid"
+    assert cfg["attention_bias"] is False, "no bias in any projection"
+    assert cfg["hidden_act"] == QWEN4.hidden_act == "silu"
     assert cfg["hc_count"] == QWEN4.hc_count == 4 and cfg["hc_lowrank"] == QWEN4.hc_lowrank == 256
+    assert QWEN4.hc_norm_group_size == QWEN4.hidden_size
     assert cfg["vocab_size"] == QWEN4.vocab_size == 248_320
     assert cfg["max_position_embeddings"] == QWEN4.max_positions == 1_048_576
+    assert QWEN4.serving_window < QWEN4.max_positions, "the caches are built for the window, not the limit"
     assert cfg["tie_word_embeddings"] is False
     assert cfg["linear_num_key_heads"] == QWEN4.gdn_key_heads
     assert cfg["linear_num_value_heads"] == QWEN4.gdn_value_heads
@@ -122,13 +146,24 @@ def test_config_json_agrees_with_the_spec():
     assert cfg["ngram_vocab_size_base"] == QWEN4.ngram_vocab_size_base == 10_000_000, "not the Qwen3.8 base"
     assert cfg["make_ngram_vocab_size_divisible_by"] == QWEN4.ngram_divisor == 512
     assert cfg["split_ngram_parts"] == QWEN4.ngram_parts == 128
+    assert cfg["eos_token_id"] == QWEN4.ngram_eos, "the hash EOS is the eos of the text config"
+    assert cfg["mtp_num_hidden_layers"] == QWEN4.mtp_layers == 1
+    assert "norm_topk_prob" not in cfg, "absent from config.json, so the class default applies"
+    assert _has("transformers-5.26.0-qwen4_moe/transformers-v5.26.0-configuration_qwen4_moe.py",
+                "norm_topk_prob: bool = True") and QWEN4.router_norm_topk_prob
 
 
-def test_record_layout_matches_the_checkpoint_shapes():
-    rows = _tensors()
-    by_name = {r["name"]: r for r in rows}
+def test_expert_shapes_match_the_checkpoint():
+    by_name = {r["name"]: r for r in _tensors()}
     assert by_name["model.language_model.layers.5.mlp.experts.gate_up_proj"]["shape"] == "256x1024x2048"
     assert by_name["model.language_model.layers.5.mlp.experts.down_proj"]["shape"] == "256x2048x512"
+    gate_first = ("transformers-5.26.0-qwen4_moe/transformers-v5.26.0-modeling_qwen4_moe.py",
+                   "gate, up = nn.functional.linear(current_state, self.gate_up_proj[expert_idx]).chunk(2, dim=-1)")
+    assert _has(*gate_first), "the first 512 rows of gate_up_proj are the gate"
+
+
+def test_record_layout_is_the_packaging_decision():
+    """The checkpoint gives the shapes; the offsets below are the layout the record proposes for them."""
     rec = QWEN4.expert_record
     assert rec.bytes_total == 2_555_904 and rec.blocks == 624 and len(rec.pieces) == 9
     for name, off, ln in rec.pieces:
@@ -144,22 +179,53 @@ def test_record_layout_matches_the_checkpoint_shapes():
     assert eight.bytes_total == 3_342_336 and eight.blocks == 816
     assert GIB // eight.bytes_total == 321 and 321 * 31 < 10_240 <= 321 * 32
     for bits in (4, 6, 8):
-        layout = qwen4.expert_record_layout(bits)     # the layout constructor refuses a misaligned piece
+        layout = qwen4.expert_record_layout(bits)
         assert layout.blocks * 4096 == layout.bytes_total
+    with pytest.raises(ValueError):            # a piece that is not 4096-aligned is refused
+        ExpertRecordLayout(bytes_total=8192, alignment=4096, pieces=(("gate.weight", 0, 4095),))
+    with pytest.raises(ValueError):            # so is a gap between two pieces
+        ExpertRecordLayout(bytes_total=8192, alignment=4096, pieces=(("a", 0, 4096), ("b", 8192, 4096)))
 
 
-def test_moe_router_and_norm_policy():
-    assert QWEN4.family == "qwen4" and FAMILIES["qwen4"] is QWEN4 and FAMILIES["step37"] is not QWEN4
+def test_weight_policy_is_the_reviewed_proposal():
+    """The bit widths come from the decision record, not from the checkpoint; this pins them."""
     assert QWEN4.residents_bits == 8 and QWEN4.experts_bits == 6 and QWEN4.ngram_bits == 6
     assert QWEN4.ngram_policy == "resident" and QWEN4.group_size == 64
-    assert QWEN4.router_activation == "softmax" and QWEN4.router_fp32
-    assert not QWEN4.router_bias and QWEN4.router_scaling == 1.0 and QWEN4.router_norm_topk_prob
-    assert QWEN4.router_score_dtype == "bfloat16", "the routing weights go back to bf16 before they scale the experts"
-    assert QWEN4.swiglu_limit_experts == 0.0 and QWEN4.swiglu_limit_shared == 0.0, "no clamp in any layer"
-    assert QWEN4.rmsnorm_convention == "official_plus_one" and not QWEN4.gated_norm_plus_one
-    assert QWEN4.final_norm is False and QWEN4.attn_gate
+    assert qwen4._RUNTIME_BYTES == 6 << 30, "a placeholder until the preflight arithmetic exists"
+    assert QWEN4.family == "qwen4" and FAMILIES["qwen4"] is QWEN4 and FAMILIES["step37"] is not QWEN4
     assert QWEN4.checkpoint_revision == qwen4.CHECKPOINT_REVISION
     assert (META / "REVISION").read_text().split()[1] == QWEN4.checkpoint_revision
+
+
+def test_router_and_norm_literals_match_the_official_modeling():
+    """Text checks: the spec's literals have to stay on the lines of the vendored modeling that define
+    them. No golden runs here; the kernel and glue tests derive theirs from that file."""
+    src = "transformers-5.26.0-qwen4_moe/transformers-v5.26.0-modeling_qwen4_moe.py"
+    router = ("softmax(router_logits, dtype=torch.float, dim=-1)", "torch.topk(router_probs, self.top_k, dim=-1)",
+              "if self.norm_topk_prob:", "router_top_value = router_top_value.to(router_logits.dtype)",
+              "router_logits = F.linear(hidden_states, self.weight)")
+    assert all(_has(src, s) for s in router), "fp32 softmax, top-k, renormalise, cast back; no bias argument"
+    assert QWEN4.router_activation == "softmax" and QWEN4.router_fp32 and QWEN4.router_norm_topk_prob
+    assert not QWEN4.router_bias and QWEN4.router_scaling == 1.0
+    assert QWEN4.router_score_dtype == "bfloat16", "the routing weights go back to bf16 before they scale the experts"
+    experts = ("final_hidden_states = torch.zeros_like(hidden_states)",
+               "current_hidden_states * top_k_weights[token_idx, top_k_pos, None]",
+               "final_hidden_states.index_add_(0, token_idx, current_hidden_states.to(final_hidden_states.dtype))")
+    assert all(_has(src, s) for s in experts), "the official path accumulates in bf16, in expert id order"
+    assert _has(src, "output = output * (1.0 + self.weight.float())"), "ordinary norm: (1 + w), computed in fp32"
+    assert _has(src, "hidden_states = self.weight * hidden_states.to(input_dtype)"), "gated norm: w, no +1"
+    assert QWEN4.rmsnorm_convention == "official_plus_one" and not QWEN4.gated_norm_plus_one
+    assert not QWEN4.norm_weight_folded, "the checkpoint stores w; the fold happens once, in fp32"
+    assert _has(src, "self.hc_norm = Qwen4MoeTextRMSNorm(hc_hidden_size, group_size=self.hidden_size, "
+                     "eps=config.rms_norm_eps)"), "the hyper-connection norm is grouped per stream"
+    assert _has(src, "injection_weights = 2 * torch.sigmoid(self.block_inject_weight(hyper_input_normed) "
+                     "/ self.hc_count)")
+    assert _has(src, "self.scaling = self.head_dim**-0.5")
+    assert _has(src, "scores = scores.relu().sum(dim=-2) / math.sqrt(self.index_head_dim)")
+    assert _has(src, "gate = gate.abs().clamp_min(1e-6).sqrt() * gate.sign()")
+    assert _has(src, '_no_placement_params = ["ple.ple_embedding.ngram_embedding.weight"]'), "the table is skipped"
+    assert QWEN4.final_norm is False and QWEN4.attn_gate
+    assert QWEN4.swiglu_limit_experts == 0.0 and QWEN4.swiglu_limit_shared == 0.0, "no clamp in any layer"
 
 
 def test_ngram_table_layout_and_stored_buffers():
@@ -218,7 +284,7 @@ def test_known_gap_ngram_hasher_pads_to_the_qwen3_8_divisor():
     assert divmod(160_003_583, QWEN4.ngram_rows_per_shard) == (127, 1_250_027), "the last row of the last shard"
 
 
-def test_tokenizer_tokens_and_generation_settings():
+def test_tokenizer_tokens_generation_settings_and_chat_defaults():
     added = json.loads((META / "tokenizer_config.json").read_text())["added_tokens_decoder"]
     tokens = {int(k): v["content"] for k, v in added.items()}
     assert tokens[QWEN4.bos_token] == "<|endoftext|>" and tokens[QWEN4.ngram_eos] == "<|endoftext|>"
@@ -229,6 +295,16 @@ def test_tokenizer_tokens_and_generation_settings():
     generation = json.loads((META / "generation_config.json").read_text())
     assert tuple(generation["eos_token_id"]) == QWEN4.eos_ids and generation["pad_token_id"] == QWEN4.bos_token
     assert generation["bos_token_id"] == QWEN4.bos_token
+    assert generation["do_sample"] is True
+    assert generation["temperature"] == QWEN4.generation_temperature == 1.0
+    assert generation["top_k"] == QWEN4.generation_top_k == 20
+    assert generation["top_p"] == QWEN4.generation_top_p == 0.95
+    readme = (META / "README-tokenizer.md").read_text()
+    example = readme.split("The following content should be printed:")[1].split("```")[1].strip().splitlines()[0]
+    assert example == "248045 '<|im_start|>'" and not QWEN4.prepend_bos, "the reference encoder adds no BOS"
+    assert _has("qwen4-35b-a3b-metadata/encoding_qwen4.py", "preserve_thinking: bool | None = True,")
+    template = (META / "tokenizer-compat" / "chat_template.jinja").read_text()
+    assert "preserve_thinking | default(true)" in template and QWEN4.preserve_thinking
 
 
 def test_chat_template_renders_the_frozen_format():
@@ -263,16 +339,21 @@ def test_parameter_counts_reconcile_with_the_tensor_table():
         "routed_experts": 32_212_254_720, "ngram_table": 20_480_458_752, "embed": 1_017_118_720,
         "hyper_connection": 343_023_616, "gdn": 1_011_553_920, "attention": 285_744_640,
         "shared_expert": 125_911_040, "router": 20_971_520, "ple": 21_028_864}
-    assert qwen4.resident_parameters() == 2_825_352_320 and qwen4.raw_bf16_parameters() == 39_810_176
+    assert qwen4.resident_parameters() == 2_825_352_320 and qwen4.raw_bf16_parameters() == 42_431_616
     rows = _tensors()
     assert len(rows) == 1_466 and len({r["name"] for r in rows}) == 1_466
-    numel, byte_count = {}, {}
+    numel, byte_count, tensors = {}, {}, {}
     for r in rows:
         cls = qwen4.storage_class(r["name"])
         numel[cls] = numel.get(cls, 0) + int(r["numel"])
         byte_count[cls] = byte_count.get(cls, 0) + int(r["bytes"])
-    assert numel == {"routed_experts": 32_212_254_720, "ngram_table": 20_480_458_752, "affine": 2_785_542_144,
-                     "raw_bf16": 39_810_176, "ngram_buffers": 35, "excluded": 1_305_196_016}
+        tensors[cls] = tensors.get(cls, 0) + 1
+    assert numel == {"routed_experts": 32_212_254_720, "ngram_table": 20_480_458_752, "affine": 2_782_920_704,
+                     "raw_bf16": 42_431_616, "ngram_buffers": 35, "excluded": 1_305_196_016}
+    assert tensors["affine"] == 416 and tensors["raw_bf16"] == 475
+    gates = [r for r in rows if r["name"].endswith("block_inject_weight.weight") and not r["name"].startswith("mtp.")]
+    assert len(gates) == 80 and {r["shape"] for r in gates} == {"4x8192"}
+    assert {qwen4.storage_class(r["name"]) for r in gates} == {"raw_bf16"}, "residual write gates stay bf16"
     assert numel["affine"] + numel["raw_bf16"] == qwen4.resident_parameters()
     assert numel["routed_experts"] == counts["routed_experts"] and numel["ngram_table"] == counts["ngram_table"]
     served = sum(v for k, v in numel.items() if k != "excluded")
@@ -280,39 +361,46 @@ def test_parameter_counts_reconcile_with_the_tensor_table():
     assert sum(byte_count.values()) == 113_646_523_896
     assert byte_count["ngram_buffers"] == 280 and sum(byte_count.values()) - 280 == 2 * (sum(numel.values()) - 35)
     assert byte_count["excluded"] == 2 * (446_571_248 + 858_624_768), "vision tower and the MTP layer"
-    assert qwen4.resident_bytes() == numel["affine"] * 17 // 16 + 2 * numel["raw_bf16"] == 3_039_258_880
+    assert qwen4.resident_bytes() == numel["affine"] * 17 // 16 + 2 * numel["raw_bf16"] == 3_041_716_480
 
 
 def test_memory_plan_under_the_dm12_ceiling():
     assert qwen4.gdn_state_bytes() == 62_914_560 and qwen4.conv_state_bytes() == 1_622_016
     assert qwen4.kv_bytes_per_position() == 20_480 and qwen4.indexer_bytes(32_768) == 20_971_520
-    rows = QWEN4.ngram_rows
+    rows, chunk = QWEN4.ngram_rows, GIB
     assert qwen4.ngram_row_bytes(16) == 256 and qwen4.ngram_row_bytes(8) == 136
-    assert qwen4.ngram_row_bytes(6) == 104 and qwen4.ngram_row_bytes(4) == 72 and qwen4.ngram_row_bytes(4, 32) == 80
-    assert qwen4.ngram_table_bytes(16) == rows * 256 == 40_960_917_504
-    assert qwen4.ngram_table_bytes(6) == rows * 104 == 16_640_372_736
+    assert qwen4.ngram_row_bytes(6) == 104 and qwen4.ngram_row_bytes(4) == 72
+    assert qwen4.ngram_row_bytes(4, 32) == 80
+    for bits, group, row in ((16, 64, 256), (8, 64, 136), (6, 64, 104), (4, 64, 72), (4, 32, 80)):
+        assert qwen4.ngram_table_bytes(bits, group) == rows * row
     plan = qwen4.pool_chunks(USABLE)
     assert plan["record_bytes"] == 2_555_904 and plan["records_per_chunk"] == 420
-    assert plan["fixed_bytes"] == 10_238_306_560, "residents, states, caches at 32K and the 6 GiB allowance"
+    assert plan["fixed_bytes"] == 10_240_764_160, "residents, states, caches at 32K and the 6 GiB allowance"
     assert plan["chunks"] == 25 and plan["slots"] == 10_500 and plan["all_experts_resident"]
-    assert plan["need_bytes"] == 53_722_224_896 and plan["spare_bytes"] == USABLE - plan["need_bytes"]
-    # what each (table, experts) pair needs under the same fixed terms: fixed + table + whole chunks
-    fixed, chunk, six, eight = 10_238_306_560, GIB, 16_640_372_736, 21_760_487_424
-    expected = {(16, 6): (25, fixed + rows * 256 + 25 * chunk), (8, 6): (25, fixed + eight + 25 * chunk),
-                (6, 6): (25, fixed + six + 25 * chunk), (4, 6): (25, fixed + rows * 72 + 25 * chunk),
-                (6, 8): (32, fixed + six + 32 * chunk), (8, 8): (32, fixed + eight + 32 * chunk)}
-    for (ngram_bits, expert_bits), (chunks, need) in expected.items():
-        got = qwen4.pool_chunks(USABLE, ngram_bits, expert_bits)
-        assert (got["chunks"], got["need_bytes"]) == (chunks, need), (ngram_bits, expert_bits)
+    assert plan["need_bytes"] == 53_724_682_496 and plan["spare_bytes"] == USABLE - plan["need_bytes"]
+    # every (table, experts) pair of the decision record under the same fixed terms
+    fixed = plan["fixed_bytes"]
+    expected = {(16, 64, 6): (25, fixed + rows * 256 + 25 * chunk),
+                (8, 64, 6): (25, fixed + rows * 136 + 25 * chunk),
+                (6, 64, 6): (25, fixed + rows * 104 + 25 * chunk),
+                (4, 32, 6): (25, fixed + rows * 80 + 25 * chunk),
+                (4, 64, 6): (25, fixed + rows * 72 + 25 * chunk),
+                (6, 64, 8): (32, fixed + rows * 104 + 32 * chunk),
+                (8, 64, 8): (32, fixed + rows * 136 + 32 * chunk)}
+    for (ngram_bits, group, expert_bits), (need_chunks, need) in expected.items():
+        got = qwen4.pool_chunks(USABLE, ngram_bits, expert_bits, ngram_group_size=group)
+        assert (got["chunks"], got["need_bytes"]) == (need_chunks, need), (ngram_bits, group, expert_bits)
         assert got["all_experts_resident"]
-    bf16 = qwen4.pool_chunks(USABLE, 16, 6)       # the bf16 table barely fits: 1.32 GiB left
-    assert bf16["spare_bytes"] == USABLE - fixed - rows * 256 - 25 * chunk == 1_414_125_312
-    # a tighter window: the table decides how much is left for experts
-    assert qwen4.pool_chunks(40 * GIB, 16, 6)["chunks"] == 0
-    assert qwen4.pool_chunks(40 * GIB, 6, 6)["chunks"] == 14, "40 GiB - fixed - 6-bit table leaves 14.97 chunks"
-    assert qwen4.pool_chunks(40 * GIB, 4, 6)["slots"] == 19 * 420
-    assert qwen4.pool_chunks(60 * GIB, 16, 6)["slots"] == 12 * 420
-    assert qwen4.pool_chunks(60 * GIB, 6, 6)["all_experts_resident"]
+    bf16 = qwen4.pool_chunks(USABLE, 16)        # the bf16 table barely fits: 1.31 GiB left
+    assert bf16["spare_bytes"] == 1_411_667_712
+    # a tighter window: the table decides how much is left for the experts
+    assert _chunks(40 * GIB, 16) == 0 and _chunks(40 * GIB, 6) == 14
+    assert _chunks(40 * GIB, 4, 32) == 18 and _chunks(40 * GIB, 4) == 19
+    assert _chunks(60 * GIB, 16) == 12 and _chunks(60 * GIB, 6) == 25
+    # under 26 GiB usable only the 4-bit tables still start a pool, and under 21 GiB none does
+    assert _chunks(26 * GIB, 6) == 0 and _chunks(26 * GIB, 4, 32) == 4 and _chunks(26 * GIB, 4) == 5
+    assert _chunks(24 * GIB, 4, 32) == 2 and _chunks(24 * GIB, 4) == 3
+    assert _chunks(21 * GIB, 4) == 0 and _chunks(14 * GIB, 4) == 0
     # the 4-bit record must never stand in for the 6-bit one
     assert qwen4.expert_record_layout(4).bytes_total == 1_769_472 and GIB // 1_769_472 == 606
     assert plan["records_per_chunk"] == 420 != 606

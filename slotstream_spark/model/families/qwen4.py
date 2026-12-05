@@ -13,9 +13,19 @@ freezes:
   outside `attn_layers`; sparse attention with its indexer sits in `attn_layers` (3, 7, ..., 39).
 - The text model is the Qwen3.8-Flash-Next one with other sizes (`familias-qwen4-reuse.md`).
 - Router: softmax in fp32 over the bf16 logits, top-8, renormalised over the 8, cast back to bf16.
-  No bias, no scale. The experts compute in bf16 and the routing weights stay bf16.
+  No bias, no scale. The official path scales each expert's output by that bf16 weight and adds the
+  outputs into a bf16 buffer in expert id order. The engine's kernels add in router rank order in
+  fp32; `db/records/decisions/familias-qwen4-spec.md` records the difference.
 - Norms: the ordinary RMSNorm computes `(1 + w) * x / rms` in fp32 with eps 1e-6. The gated norm at
-  the GDN output multiplies by `w` with no `+1` and gates with a sigmoid (`output_gate_type`).
+  the GDN output multiplies by `w` with no `+1` and gates with a sigmoid (`output_gate_type`). The
+  hyper-connection norms are grouped per stream (2048), like the PLE norms.
+- The checkpoint stores every ordinary norm weight unfolded (`w`, not `1 + w`). The Qwen3.8
+  consumers expect the folded weight: `reference_torch.rmsnorm` and `model/layers.py` multiply by
+  `1 + w`, and `kernels/vendored.gemma_weight` subtracts 1 from a weight that an MLX conversion
+  already folded. Each consumer has to get its convention computed once in fp32 from the raw bf16
+  `w`; folding in bf16 rounds twice.
+- `hidden_act` is silu in every place it is read: the expert and shared SwiGLU, the GDN conv and
+  the PLE conv.
 - No final norm: the last hyper-connection mixer feeds `lm_head` directly.
 - Text-only RoPE: theta 10,000,000 on the first 64 of 256 dims, rotate-half, no scaling, in the
   attention and in the indexer (64 of its 128 dims).
@@ -24,6 +34,15 @@ freezes:
   resets its context on EOS 248044; generation stops on 248046 or 248044.
 - Expert records: gate and up are `[512, 2048]`, down is `[2048, 512]`, the same nine pieces as a
   Step-3.7-Flash expert, every offset and length a multiple of 4096 at 4, 6 and 8 bits.
+- Fused projections of the checkpoint, by output row: `q_proj` holds 16 blocks of 512 rows with 256
+  of query then 256 of gate per head; `in_proj_qkv` is query (2048), key (2048), value (4096);
+  `index_qk_proj` is the 4 query heads (512) then the key head (128); `gate_up_proj` is 512 gate
+  rows then 512 up rows.
+- Chat format: the reference encoder starts at `<|im_start|>` and never prepends a BOS. It keeps the
+  reasoning of earlier assistant turns unless `preserve_thinking` is false; its default and the
+  template's are true, and `server/template.py` never passes it. `generation_config.json` declares
+  temperature 1.0, top-k 20 and top-p 0.95 with sampling on; `engine/sampler.py` defaults to 0.8,
+  40 and 0.95.
 """
 import re
 from dataclasses import dataclass
@@ -85,13 +104,18 @@ GENERATION_PROMPT_NO_THINK = "<|im_start|>assistant\n<think></think>"
 TOOL_CALL_BLOCK = "<tool_call>\n<function={name}>\n</function>\n</tool_call>"
 TOOL_PARAMETER_BLOCK = "<parameter={key}>\n{value}\n</parameter>\n"
 
-# Checkpoint tensors that the proposed policy keeps in bf16: norms, the GDN decay and delta biases,
-# the conv taps, the router gates, the shared-expert gate and the indexer projection. A name matches
+# Checkpoint tensors that the proposed policy keeps in bf16. The router gates, the shared-expert gate,
+# the residual write gates (`block_inject_weight`, 80 tensors of 32,768 values), the GDN `in_proj_a`
+# and `in_proj_b` and the indexer projection are the bf16 list the community card gives for the
+# sibling model (`third_party/qwen38-flash-next-metadata/MODEL_CARD.md`). The norms and the conv
+# taps stay bf16 because no affine kernel in the repo handles them as 2-D weights. A name matches
 # once its layer prefix is removed.
 _LAYER_PREFIX = re.compile(r"^model\.language_model\.layers\.\d+\.")
 _RAW_BF16_SUFFIXES = (
     "attn_hyper_connection.hc_norm.weight", "mlp_hyper_connection.hc_norm.weight",
     "hyper_connection_mixer.hc_norm.weight",
+    "attn_hyper_connection.block_inject_weight.weight",
+    "mlp_hyper_connection.block_inject_weight.weight",
     "linear_attn.A_log", "linear_attn.dt_bias", "linear_attn.norm.weight", "linear_attn.conv1d.weight",
     "linear_attn.in_proj_a.weight", "linear_attn.in_proj_b.weight",
     "self_attn.q_norm.weight", "self_attn.k_norm.weight",
@@ -172,7 +196,8 @@ def raw_bf16_parameters() -> int:
                        + 2 * _GDN_VALUE_HEADS * _HIDDEN)
     attn = len(_ATTN) * (2 * _HEAD_DIM + 2 * _INDEX_DIM + (_INDEX_HEADS + 1) * _INDEX_DIM * _HIDDEN)
     ple = _CONV_KERNEL * _HC_STREAM + 3 * _HC_STREAM
-    return hc_norms + gdn + attn + _LAYERS * (_EXPERTS + 1) * _HIDDEN + ple
+    write_gates = 2 * _LAYERS * _HC_COUNT * _HC_STREAM          # block_inject_weight, two per layer
+    return hc_norms + gdn + attn + _LAYERS * (_EXPERTS + 1) * _HIDDEN + ple + write_gates
 
 
 def storage_class(name: str) -> str:
@@ -222,13 +247,15 @@ def indexer_bytes(window: int) -> int:
 
 
 def pool_chunks(usable_bytes: int, ngram_bits: int = _NGRAM_BITS, experts_bits: int = _EXPERT_BITS,
-                window: int = 32_768, runtime_bytes: int = _RUNTIME_BYTES) -> dict:
+                window: int = 32_768, runtime_bytes: int = _RUNTIME_BYTES,
+                ngram_group_size: int = _GROUP) -> dict:
     """Pool the CLOCK expert pool gets under `usable_bytes` of memory already net of the coexistence
     floor, for one sequence at `window` positions. Whole 1 GiB chunks, capped at the set that holds
-    every expert. Every term is computed with the record of `experts_bits`, never another one."""
+    every expert. Every term is computed with the record of `experts_bits`, never another one, and
+    the table with the row format of (`ngram_bits`, `ngram_group_size`)."""
     fixed = (resident_bytes() + gdn_state_bytes() + conv_state_bytes()
              + window * kv_bytes_per_position() + indexer_bytes(window) + runtime_bytes)
-    ngram = ngram_table_bytes(ngram_bits)
+    ngram = ngram_table_bytes(ngram_bits, ngram_group_size)
     record = expert_record_layout(experts_bits).bytes_total
     per_chunk = _CHUNK_BYTES // record
     records = _LAYERS * _EXPERTS
@@ -332,6 +359,14 @@ class Qwen4Spec:
     reasoning_efforts: Tuple[str, ...]
     reasoning_effort_default: str
     chat_template_sha256: str
+    hidden_act: str
+    hc_norm_group_size: int
+    norm_weight_folded: bool
+    prepend_bos: bool
+    preserve_thinking: bool
+    generation_temperature: float
+    generation_top_k: int
+    generation_top_p: float
 
     def pool_to_model(self, pool_layer: int) -> int:
         return self.pool_layer_map[pool_layer]
@@ -444,6 +479,14 @@ QWEN4 = Qwen4Spec(
     reasoning_efforts=REASONING_EFFORTS,
     reasoning_effort_default="high",
     chat_template_sha256=CHAT_TEMPLATE_SHA256,
+    hidden_act="silu",
+    hc_norm_group_size=_HIDDEN,
+    norm_weight_folded=False,
+    prepend_bos=False,
+    preserve_thinking=True,
+    generation_temperature=1.0,
+    generation_top_k=20,
+    generation_top_p=0.95,
 )
 
 FAMILIES = {"qwen4": QWEN4}
