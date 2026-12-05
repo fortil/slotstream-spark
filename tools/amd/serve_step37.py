@@ -47,7 +47,7 @@ def _gtt_used_mib() -> int:
     total = 0
     for card in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
         try:
-            total += int(card.read_text()) // 1024
+            total += int(card.read_text()) // (2 ** 20)   # the counters are in BYTES
         except OSError:
             pass
     return total
