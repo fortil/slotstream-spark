@@ -57,3 +57,16 @@ def test_the_merge_tie_cases_agree(enc):
         assert enc.encode(text, allowed_special="all") == ids, repr(text)
         assert enc.encode(text, disallowed_special=()) == tok.tokenize_segment(text), repr(text)
         assert enc.decode(ids) == tok.decode(ids), repr(text)
+
+
+def test_the_unicode_divergence_characters_differ_upstream(enc):
+    """On the code points assigned in Unicode 15.1 and 16.0 the port's split follows the
+    interpreter's UCD 15.0.0 and upstream's pattern follows UCD 16, so the two encoders
+    disagree on these strings by design (the port documents the divergence in the split
+    tests); this contrast makes the disagreement visible wherever tiktoken runs."""
+    tok = Qwen4Tokenizer.vendored()
+    for text in (" \U00010D40", "\t\U0002EBF0"):
+        port = tok.encode_ordinary(text)
+        upstream = enc.encode(text, disallowed_special=())
+        assert port != upstream, (repr(text), port, upstream)
+        assert enc.decode(upstream) == tok.decode(port) == text
