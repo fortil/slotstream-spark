@@ -371,21 +371,47 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
+NEIGHBOR_BASELINE_GTT_MIB = 35_462   # the resident service's resting GTT footprint
+NEIGHBOR_SLACK_MIB = 4_538           # allow the idle jitter; above this it is serving
+
+
+def _gtt_used_mib() -> int:
+    """Summed GTT counters over the host's cards, in MiB (the counters are BYTES)."""
+    total = 0
+    for card in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
+        try:
+            total += int(card.read_text()) // (2 ** 20)
+        except OSError:
+            pass
+    return total
+
+
 def _preflight(pos_max: int, pool_records: int, prompt_tokens: int, chunk: int) -> dict:
     """Fail-closed UMA preflight before the engine is built, the serve_step37 pattern:
-    the step37_engine budget against MemAvailable minus the DM12 OS floor."""
+    the step37_engine budget against MemAvailable minus the DM12 OS floor, plus the
+    neighbor's LIVE GTT guard - its pool grows from the ~34.7 GiB resting baseline to
+    ~99 GiB under serving load and the global OOM then takes this process (the 2026-12-05
+    night-chain incident: the byte budget passed at start and the run died within a
+    minute of the neighbor waking), so a start during a burst is refused like serve does."""
     from slotstream_spark.runtime.step37_engine import (
         DM12_FLOOR_MIB, preflight_decide, preflight_need_mib)
     parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk)
     free = _free_mem_mib()
-    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB)
+    gtt = _gtt_used_mib()
+    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB) and \
+        gtt <= NEIGHBOR_BASELINE_GTT_MIB + NEIGHBOR_SLACK_MIB
     print(f"preflight[toolcall]: need {parts['need_mib']} MiB (pool {pool_records} records, "
           f"pos_max {pos_max}, longest prompt {prompt_tokens}, chunk {chunk}) vs free "
-          f"{free} MiB - {DM12_FLOOR_MIB} floor -> {'OK' if ok else 'REFUSED'}", flush=True)
+          f"{free} MiB - {DM12_FLOOR_MIB} floor, GTT {gtt} MiB vs neighbor baseline "
+          f"{NEIGHBOR_BASELINE_GTT_MIB} + {NEIGHBOR_SLACK_MIB} slack -> "
+          f"{'OK' if ok else 'REFUSED'}", flush=True)
     if not ok:
         raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max / --chunk "
-                         "or free the host (DM12 keeps a 12 GiB OS floor)")
-    return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": DM12_FLOOR_MIB}
+                         "or free the host; a GTT above the neighbor baseline means the "
+                         "resident service is awake and will grow further (DM12 keeps a "
+                         "12 GiB OS floor)")
+    return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": DM12_FLOOR_MIB,
+            "gtt_mib": gtt}
 
 
 def run_engine(args):
