@@ -55,7 +55,10 @@ def _host_state():
     state["gtt_mib"] = 0
     for card in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
         try:
-            state["gtt_mib"] += int(card.read_text()) // 1024
+            # the GTT counters are BYTES (the same unit fix as serve_step37's guard:
+            # // 1024 kept KiB in a MiB field and the leak check compared 333,824
+            # against a 2,048 MiB bound, failing an 8 h run that really grew 326 MiB)
+            state["gtt_mib"] += int(card.read_text()) // (2 ** 20)
         except OSError:
             pass
     temps = {"cpu_c": None, "gpu_c": None}
