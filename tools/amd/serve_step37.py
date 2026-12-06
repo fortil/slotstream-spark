@@ -8,9 +8,9 @@ slice 1). Three modes over `slotstream_spark.runtime.step37_engine`:
   wall time as TTFT - the first token comes from the last prefill position, no decode step
   is involved - against the 60 s gate and the 48 s reference margin of H3;
 - decode: prefill a short prompt, greedy-decode and report the steady-state median step,
-  tokens/s end-to-end, the CLOCK pool hit rate and the miss bytes (pool defaults to 4300
-  records = 51.18 GiB, the conservative side of the 55 GiB DM12 budget at the
-  12,779,520 B record size).
+  tokens/s end-to-end, the CLOCK pool hit rate and the miss bytes (pool defaults to 2048
+  records = 24.96 GiB; a 32,768-token serving window is set via --prompt-tokens/--max-new,
+  the ~0.86 hit rate and ~2.4 tok/s decode at 2048 are CLOCK-curve estimates, not measurements).
 
 Fail-closed UMA preflight: resident + cache + pool bytes are computed before anything
 loads and refused unless free memory covers them plus the 12 GiB OS floor of DM12
@@ -31,7 +31,7 @@ from slotstream_spark.runtime.step37_engine import (
     DM12_FLOOR_MIB, RECORD_BYTES, Step37Engine, preflight_decide, preflight_need_mib)
 
 MIB = 2 ** 20
-NEIGHBOR_BASELINE_GTT_MIB = 35_462   # the resident service's resting GTT footprint
+NEIGHBOR_BASELINE_GTT_MIB = 35_074   # ia-local PR #230: router moved to one KV slot, three stable readings 2026-12-06
 NEIGHBOR_SLACK_MIB = 4_538           # allow the idle jitter; above this it is serving
 
 
@@ -107,7 +107,7 @@ def run(args):
     pos_max = args.prompt_tokens + args.max_new + 64
     pool_records = args.pool_records
     if pool_records is None:
-        pool_records = {"ttft": 336, "smoke": 1024, "decode": 4300}[args.mode]
+        pool_records = {"ttft": 336, "smoke": 1024, "decode": 2048}[args.mode]
     # the pipelined upload needs two pinned host staging buffers + two device ping-pong
     # pools (+7,020 MiB transient); decode mode keeps the measured synchronous shape so
     # the pool budget that closed the decode gate stays exactly what was measured
@@ -236,8 +236,8 @@ def main():
                          "median across runs of warm-window E2E throughput")
     ap.add_argument("--pool-records", type=int, default=None,
                     help="CLOCK pool slots; defaults per mode: 336 for ttft (prefill "
-                         "streams its own pools), 1024 for smoke, 4300 for decode "
-                         "(51.18 GiB, the conservative side of the 55 GiB DM12 budget)")
+                         "streams its own pools), 1024 for smoke, 2048 for decode "
+                         "(24.96 GiB, coexistence with a one-slot resident router)")
     ap.add_argument("--out", type=Path, default=None,
                     help="optional JSON copy (a /cache path; stdout is always printed)")
     ap.add_argument("--sync-upload", action="store_true",

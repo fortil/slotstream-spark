@@ -371,7 +371,7 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
-NEIGHBOR_BASELINE_GTT_MIB = 35_462   # the resident service's resting GTT footprint
+NEIGHBOR_BASELINE_GTT_MIB = 35_074   # ia-local PR #230: router moved to one KV slot, three stable readings 2026-12-06
 NEIGHBOR_SLACK_MIB = 4_538           # allow the idle jitter; above this it is serving
 
 
