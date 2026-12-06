@@ -1,7 +1,7 @@
 """The vendored Qwen4-35B-A3B checkpoint metadata: integrity checks that need no weights.
 
 The folder holds the small files of the pinned revision. `SHA256SUMS` is the manifest of the whole
-download (55 files, the 33 shards included) and passes only against a full download; the 16 files of
+download (55 files, the 33 shards included) and passes only against a full download; the 17 files of
 it that are vendored here must match, and the model card matches under its local name `MODEL_CARD.md`.
 `SHA256SUMS.vendored` covers this folder as it is kept."""
 import csv
@@ -41,7 +41,8 @@ def test_upstream_manifest_lists_the_whole_download():
     assert len(sums) == 55
     assert len([rel for rel in sums if rel.endswith(".safetensors")]) == 33
     vendored = sorted(rel for rel in sums if (META / rel).is_file() and rel != "README.md")
-    assert len(vendored) == 16
+    assert len(vendored) == 17
+    assert "tiktoken.model" in vendored
     for rel in vendored:
         assert _sha256(META / rel) == sums[rel], rel
     assert _sha256(META / "MODEL_CARD.md") == sums["README.md"], "the model card was README.md upstream"

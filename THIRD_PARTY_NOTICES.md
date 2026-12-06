@@ -62,10 +62,17 @@ are kept unchanged in `third_party/transformers-5.26.0-qwen4_moe/` as the numeri
 The license is `third_party/transformers-5.26.0-qwen4_moe/LICENSE`, the notice `NOTICE`.
 
 ## Qwen4-35B-A3B weights and metadata
-Apache-2.0. This repository has no weights. The model metadata (config, tokenizer sources and settings, chat template,
+Apache-2.0. This repository has no weights. The model metadata (config, tokenizer sources, BPE ranks and settings, chat template,
 shard index, tensor table, file hashes) is in `third_party/qwen4-35b-a3b-metadata/`, with the license in `LICENSE` there.
 The model code itself is the transformers release above. Derived artifacts (the packed expert and embedding files) are
 never committed.
+
+## tiktoken (algorithm reference)
+MIT, Copyright (c) 2022 OpenAI, Shantanu Jain, version 0.14.0. Not vendored and not a dependency.
+`slotstream_spark/model/families/qwen4_tokenizer.py` follows its byte-pair merge (a whole piece found in the ranks is
+one id, otherwise the lowest-rank adjacent pair merges first, leftmost on ties) and its special-token split, written
+from the algorithm; the split pattern and the special-token slots come from
+`third_party/qwen4-35b-a3b-metadata/tokenization_qwen4.py` (Apache-2.0).
 
 ## slotstream ports
 Files below are ports of slotstream sources (MIT, Copyright (c) 2026 Carlos Galarza, commit

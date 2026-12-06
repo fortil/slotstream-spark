@@ -11,10 +11,11 @@ gated GDN norm multiplied by `w` as stored, and two deliberate departures from t
 official path (decision D1, until the oracle measurement): the top-k routing weights stay
 float64 where the official casts them to bf16, and the routed outputs are summed in float64
 in ascending expert id where the official accumulates into a bf16 buffer in the same order.
-Ids in, ids out: the reference tokenizer is not buildable on the Mac (`tiktoken.model` is
-upstream-only, not vendored; `tiktoken` and `transformers` are not Mac dependencies), so the
-engine and the parity harness take token ids and the flip condition is vendoring or locking
-`tiktoken.model` (decision D12). Position semantics: `pos` is the NEXT position (prefill of
+Ids in, ids out: the engine and the parity harness take token ids, so parity does not depend
+on the tokenizer. Text becomes ids through `qwen4_tokenizer.Qwen4Tokenizer` (build phase
+point 4), a standard-library port of the upstream tiktoken path that reads the vendored
+`tiktoken.model` pinned in `SHA256SUMS.vendored`; this module does not import it (decision
+D12, flipped by point 4). Position semantics: `pos` is the NEXT position (prefill of
 T tokens leaves `pos = T`), the convention the Step engine of
 `slotstream_spark/runtime/step37_engine.py` states for Step; that engine is a structure
 reference only and is never imported here.

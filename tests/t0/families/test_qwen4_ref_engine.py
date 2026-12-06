@@ -466,10 +466,12 @@ def test_the_three_modules_import_with_torch_blocked():
 
 
 def test_tokenizer_pin():
+    """Build phase point 4 flipped this pin to the vendored state."""
     meta = ROOT / "third_party" / "qwen4-35b-a3b-metadata"
-    assert "tiktoken.model" in (meta / "SHA256SUMS").read_text()
-    assert not (meta / "tiktoken.model").exists()
-    assert "tiktoken" not in (meta / "SHA256SUMS.vendored").read_text()
+    want = "0962a705e31bbe4a227efd28017240ad97378a5aeb16ea0fa0b818048dda7315"
+    assert (meta / "SHA256SUMS").read_text().splitlines()[46] == f"{want}  tiktoken.model"
+    assert f"{want}  tiktoken.model" in (meta / "SHA256SUMS.vendored").read_text().splitlines()
+    assert hashlib.sha256((meta / "tiktoken.model").read_bytes()).hexdigest() == want
     tok = (meta / "tokenization_qwen4.py").read_text()
     assert re.search(r"^import tiktoken", tok, re.M)
     assert re.search(r"^from transformers", tok, re.M)

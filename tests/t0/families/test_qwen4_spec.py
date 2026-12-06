@@ -6,8 +6,9 @@ record offsets, the byte counts and the memory plan recomputed from the tensor t
 format rendered from the compat template. The router, norm and gate literals of the spec are tied
 to lines of the official modeling file by text, because torch is not installed where these run.
 
-What does not run here: the official modeling itself (no golden is executed), the reference encoder
-(no tiktoken and no `tiktoken.model` in the repo), and anything on a GPU. The bit widths of the
+What does not run here: the official modeling itself (no golden is executed), the reference
+tokenizer, which the `test_qwen4_tokenizer_*.py` files cover over the vendored `tiktoken.model`,
+and anything on a GPU. The bit widths of the
 weight policy and the 6 GiB runtime allowance are proposals of the decision record, not facts of
 the checkpoint; the tests pin them so that a change goes through the record."""
 import csv
