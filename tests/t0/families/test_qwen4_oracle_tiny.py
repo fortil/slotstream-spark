@@ -66,7 +66,8 @@ def test_strict_state_dict_load(oracle_stack, art):
         assert names == oracle_param_shapes(spec)
         state = {name: torch.from_numpy(np.ascontiguousarray(array)).cpu()
                  for name, array in iter_oracle_state(weights)}
-        model.load_state_dict(state, strict=True)
+        # a meta model has no storage to copy_ into: assign=True swaps the tensors in
+        model.load_state_dict(state, strict=True, assign=True)
         for name, shape in oracle_param_shapes(spec).items():
             assert tuple(dict(model.state_dict())[name].shape) == shape, name
     finally:
@@ -150,30 +151,32 @@ def test_norm_modules_match_the_reference(oracle_stack, art):
     rng = np.random.default_rng(0)
     eps = spec.rms_norm_eps
 
-    raw = rng.standard_normal(16) * 0.05
+    # the same bf16-rounded weights go to the torch modules and to the reference
+    raw = ops.bf16_values(_bits(rng.standard_normal(16) * 0.05))
     x = rng.standard_normal((2, 16)).astype(np.float32)
     module = modeling.Qwen4MoeTextRMSNorm(16, eps=eps)
     with torch.no_grad():
         module.weight.copy_(torch.from_numpy(raw.astype(np.float32)))
     got = module(torch.from_numpy(x)).numpy()
-    want = ops.rms_norm(x.astype(np.float64), _fold(raw), eps)
+    want = ops.rms_norm(x.astype(np.float64), ops.fold_norm(_bits(raw)), eps)
     assert _rel(got, want.astype(np.float32)) <= 1e-5
 
     module = modeling.Qwen4MoeTextRMSNorm(16, group_size=4, eps=eps)
     with torch.no_grad():
         module.weight.copy_(torch.from_numpy(raw.astype(np.float32)))
     got = module(torch.from_numpy(x)).numpy()
-    want = ops.rms_norm(x.astype(np.float64), _fold(raw), eps, group=4)
+    want = ops.rms_norm(x.astype(np.float64), ops.fold_norm(_bits(raw)), eps, group=4)
     assert _rel(got, want.astype(np.float32)) <= 1e-5
 
     gated = modeling.Qwen4MoeTextRMSNormGated(8, eps=eps, activation="sigmoid")
-    raw8 = rng.standard_normal(8) * 0.05
+    raw8 = ops.bf16_values(_bits(rng.standard_normal(8) * 0.05))
     with torch.no_grad():
         gated.weight.copy_(torch.from_numpy(raw8.astype(np.float32)))
     x8 = rng.standard_normal((2, 8)).astype(np.float32)
     gate = rng.standard_normal((2, 8)).astype(np.float32)
     got = gated(torch.from_numpy(x8), torch.from_numpy(gate)).numpy()
-    want = ops.rms_norm_gated(x8.astype(np.float64), _fold(raw8), gate.astype(np.float64), eps)
+    # the gated norm multiplies the RAW weight, no +1 (modeling:117)
+    want = ops.rms_norm_gated(x8.astype(np.float64), raw8, gate.astype(np.float64), eps)
     assert _rel(got, want.astype(np.float32)) <= 1e-5
 
     x64 = rng.standard_normal(32)
@@ -182,11 +185,6 @@ def test_norm_modules_match_the_reference(oracle_stack, art):
 
 def _bits(raw):
     return (np.asarray(raw, dtype=np.float32).view(np.uint32) >> 16).astype(np.uint16)
-
-
-def _fold(raw):
-    from slotstream_spark.model.families import qwen4_ref_ops
-    return qwen4_ref_ops.fold_norm(_bits(raw))
 
 
 def _rel(a, b):
@@ -215,9 +213,10 @@ def test_gdn_kernels_match_the_recurrent_rule(oracle_stack):
         g=torch.from_numpy(g), beta=torch.from_numpy(beta),
         initial_state=None, output_final_state=True, use_qk_l2norm_in_kernel=True)
 
-    q2, k2 = ops.gdn_qk(np.swapaxes(q, 1, 2)[0], np.swapaxes(k, 1, 2)[0], hv)
+    # gdn_qk and gdn_recurrent take [T, H, D]: the batch-0 slices without a transpose
+    q2, k2 = ops.gdn_qk(q[0], k[0], hv)
     out_ref, state_ref = ops.gdn_recurrent(
-        np.zeros((hv, dk, dv)), q2, k2, np.swapaxes(v, 1, 2)[0], g[0].astype(np.float64),
+        np.zeros((hv, dk, dv)), q2, k2, v[0], g[0].astype(np.float64),
         beta[0].astype(np.float64))
     assert _rel(out_rec.numpy()[0], out_ref) <= 1e-5
     assert _rel(state_rec.numpy()[0], state_ref) <= 1e-5
@@ -228,7 +227,6 @@ def test_gdn_kernels_match_the_recurrent_rule(oracle_stack):
 def test_official_selection_and_ngram_ids(oracle_stack, art):
     torch = oracle_stack["torch"]
     modeling = oracle_stack["modeling"]
-    transformers = oracle_stack["transformers"]
     spec = art["spec"]
     weights = _open_weights(art)
     try:
@@ -243,7 +241,15 @@ def test_official_selection_and_ngram_ids(oracle_stack, art):
         for i in range(t):
             scores[0, i] = ops.indexer_scores(q[0, i], keys[0])
         scores_t = torch.from_numpy(scores.astype(np.float32))
-        counts = torch.arange(t + 1).unsqueeze(0)
+        from transformers.masking_utils import create_compression_mask
+        config = oracle_stack["Qwen4MoeTextConfig"](**hf_text_config(spec))
+        # the real mask for one unpadded sequence (inputs_embeds [1, t, hidden],
+        # attention_mask None): right-aligned cumulative valid-token counts, what
+        # select_compression_indices consumes (assumption A4 against the 5.26.0 code)
+        counts = create_compression_mask(config=config,
+                                         inputs_embeds=torch.zeros((1, t, config.hidden_size)),
+                                         attention_mask=None)
+        counts = torch.atleast_2d(counts).reshape(1, -1)
         topk = modeling.select_compression_indices(scores_t, counts, budget,
                                                    group_size=ratio)
         for p in range(t):
@@ -251,7 +257,6 @@ def test_official_selection_and_ngram_ids(oracle_stack, art):
             got = set(int(v) for v in topk[0, p].tolist()) - {-1}
             assert got == want, f"query {p}: {sorted(got)} != {sorted(want)}"
 
-        config = oracle_stack["Qwen4MoeTextConfig"](**hf_text_config(spec))
         module = modeling.Qwen4MoeTextNGramEmbedding(config, spec.ple_embed_dim,
                                                      spec.ple_layer, ple_layer_index=0)
         state = {name: torch.from_numpy(np.ascontiguousarray(array))

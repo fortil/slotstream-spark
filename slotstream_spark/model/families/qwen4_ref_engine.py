@@ -138,7 +138,6 @@ class Qwen4RefEngine:
         self._hasher = NgramHasher.from_buffers(buffers["layer_multipliers"],
                                                 buffers["ngram_heads_vocab_sizes"],
                                                 buffers["ngram_heads_offsets"], spec.ngram_eos)
-        self._ple_ctx = [spec.ngram_eos] * (spec.ngram_size - 1)
 
     # --- weight lookups ---------------------------------------------------------
     def _hc_block(self, layer, side):

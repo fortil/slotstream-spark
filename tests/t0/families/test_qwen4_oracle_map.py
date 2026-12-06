@@ -16,10 +16,10 @@ from slotstream_spark.model.families import qwen4_artifact
 from slotstream_spark.model.families.qwen4 import QWEN4
 from slotstream_spark.model.families.qwen4_oracle_map import (
     hf_text_config, iter_oracle_state, oracle_name, oracle_param_shapes, table_oracle_name)
+from slotstream_spark.model.families.qwen4_ref_weights import Qwen4RefWeights
 from synth_qwen4 import bf16_to_f32
 from synth_qwen4_model import MODEL_CHUNK_BYTES, model_artifact, tiny_model_spec
 from test_qwen4_ref_ops import _code_text
-from test_qwen4_ref_weights import Qwen4RefWeights
 
 ROOT = Path(__file__).resolve().parents[3]
 META = ROOT / "third_party" / "qwen4-35b-a3b-metadata"

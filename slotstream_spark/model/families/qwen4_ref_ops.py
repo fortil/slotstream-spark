@@ -35,6 +35,8 @@ def affine_values(q, scales, biases, group_size: int) -> np.ndarray:
     if q.ndim != 2 or q.dtype != np.uint8:
         raise ValueError(f"q must be 2-D uint8 [R, K], got shape {q.shape} dtype {q.dtype}")
     r, k = q.shape
+    if group_size <= 0 or k % group_size:
+        raise ValueError(f"k ({k}) must be a positive multiple of group_size ({group_size})")
     g = k // group_size
     if scales.dtype != np.uint16 or scales.shape != (r, g):
         raise ValueError(f"scales must be uint16 [{r}, {g}], got {scales.shape} {scales.dtype}")

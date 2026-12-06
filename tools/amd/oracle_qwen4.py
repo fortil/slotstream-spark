@@ -143,8 +143,15 @@ def _dump(args, spec, chunk_bytes) -> int:
     if error:
         print(error)
         return 2
-    ids = read_ids(args.ids, spec)
-    control = parse_control(args.control, spec) if args.control else None
+    if Path(args.out).exists() and any(Path(args.out).iterdir()):
+        print(f"--out {args.out} exists and is not empty")
+        return 2
+    try:
+        ids = read_ids(args.ids, spec)
+        control = parse_control(args.control, spec) if args.control else None
+    except ValueError as e:
+        print(str(e))
+        return 2
     if args.mode == "incremental":
         if not 1 <= args.prefix < len(ids):
             print(f"--prefix must be inside [1, {len(ids)}) for incremental")
@@ -181,8 +188,24 @@ def _dump(args, spec, chunk_bytes) -> int:
             model = Qwen4MoeForCausalLM(config)
         if args.table == "rows":
             gather = RowGather(weights, dtype)
-            model.model.layers[spec.ple_layer].ple.ple_embedding = gather
+            # only the inner embedding module swaps: the whole ple_embedding owns the
+            # three persistent hasher buffers and its forward takes ids plus cache
+            model.model.layers[spec.ple_layer].ple.ple_embedding.ngram_embedding = gather
         model.to_empty(device="cpu")
+        model.to(dtype)   # copy_ casts the state into the requested dtype below
+        # to_empty materializes non-persistent buffers as uninitialized memory: rebuild
+        # inv_freq/original_inv_freq of every rotary module exactly as its class __init__
+        # does (modeling:1054-1055 and :1721-1722), so RoPE does not run on garbage.
+        for module in model.modules():
+            compute = (getattr(module, "compute_default_rope_parameters", None)
+                       or getattr(module, "compute_axial_rope_parameters", None))
+            if compute is None or not hasattr(module, "inv_freq"):
+                continue
+            inv_freq, attention_scaling = compute(module.config)
+            module.attention_scaling = attention_scaling
+            with torch.no_grad():
+                module.inv_freq.copy_(inv_freq)
+                module.original_inv_freq.copy_(inv_freq)
         model.eval()
         state = dict(model.state_dict())
         seen = set()
@@ -211,21 +234,27 @@ def _dump(args, spec, chunk_bytes) -> int:
             captured.setdefault("router", []).append(
                 np.sort(output[2].detach().numpy(), axis=-1).astype(np.int32))
 
-        for m in model.model.layers:
-            m.register_forward_hook(layer_hook)
-            m.mlp.gate.register_forward_hook(gate_hook)
-        model.model.hyper_connection_mixer.register_forward_hook(mixer_hook)
+        if args.mode == "teacher_forced":
+            for m in model.model.layers:
+                m.register_forward_hook(layer_hook)
+                m.mlp.gate.register_forward_hook(gate_hook)
+            model.model.hyper_connection_mixer.register_forward_hook(mixer_hook)
         with torch.no_grad():
             if args.mode == "teacher_forced":
                 out = model(input_ids=torch.tensor([ids], dtype=torch.long), use_cache=False)
+                logits = out.logits.detach().to(torch.float32).numpy()[0]
             else:
+                # incremental: no hooks; keep the logits of every step after the prefix,
+                # concatenated to (len(ids) - prefix, V)
+                steps = []
                 out = model(input_ids=torch.tensor([ids[:args.prefix]], dtype=torch.long),
                             use_cache=True)
                 cache = out.cache
                 for token in ids[args.prefix:]:
                     out = model(input_ids=torch.tensor([[token]], dtype=torch.long),
                                 cache=cache, use_cache=True)
-        logits = out.logits.detach().to(torch.float32).numpy()[0]
+                    steps.append(out.logits.detach().to(torch.float32).numpy()[0])
+                logits = np.concatenate(steps, axis=0)
         meta = {
             "format": "qwen4-parity-dump-v1",
             "dtype": args.dtype,
@@ -250,10 +279,15 @@ def _dump(args, spec, chunk_bytes) -> int:
             "table": args.table,
         }
         from slotstream_spark.model.families.qwen4_parity import write_dump
-        hidden = np.concatenate([h[:, 0] for h in captured["hidden"]], axis=0)
-        write_dump(args.out, meta, logits=logits, hidden=hidden.astype(np.float32),
-                   mixer=captured["mixer"].astype(np.float32),
-                   router=np.stack(captured["router"]) if captured.get("router") else None)
+        if args.mode == "teacher_forced":
+            hidden = np.stack([h[0] for h in captured["hidden"]], axis=0)  # (L, T, hc*H)
+            write_dump(args.out, meta, logits=logits,
+                       hidden=hidden.astype(np.float32),
+                       mixer=captured["mixer"][0].astype(np.float32),   # (T, H)
+                       router=np.stack(captured["router"]) if captured.get("router") else None)
+        else:
+            # incremental carries logits only: load_dump refuses the other arrays
+            write_dump(args.out, meta, logits=logits)
     finally:
         weights.close()
     return 0

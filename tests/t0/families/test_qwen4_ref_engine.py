@@ -57,6 +57,17 @@ def art(tmp_path_factory):
     return model_artifact(tmp_path_factory)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _close_shared_weights(art):
+    """The engine fixture parks one open Qwen4RefWeights in art["_weights"]: close it
+    when this test module finishes."""
+    yield
+    weights = art.get("_weights")
+    if weights is not None:
+        weights.close()
+        del art["_weights"]
+
+
 @pytest.fixture()
 def engine(art):
     weights = art.get("_weights")
