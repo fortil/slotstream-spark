@@ -109,4 +109,9 @@ def test_gemm_config_is_a_copy():
 
 
 def test_frozen_table_has_no_gemm_section():
-    assert tuning._load_table()["gemm"] == {}
+    # both frozen tables stay GEMM-untuned: the dense prefill path keeps the formula
+    # (the gb10 table never carried a gemm section; gfx1151 gained one only as the
+    # empty section this test pins, and its moe6_prefill/attn_prefill entries are
+    # launch knobs, not the gemm tile path)
+    assert tuning._load_table(tuning.TABLE_PATH)["gemm"] == {}
+    assert tuning._load_table(tuning.AMD_TABLE_PATH)["gemm"] == {}

@@ -371,7 +371,7 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
-NEIGHBOR_BASELINE_GTT_MIB = 35_462   # the resident service's resting GTT footprint
+NEIGHBOR_BASELINE_GTT_MIB = 35_074   # ia-local PR #230: router moved to one KV slot, three stable readings 2026-12-06
 NEIGHBOR_SLACK_MIB = 4_538           # allow the idle jitter; above this it is serving
 
 
@@ -389,10 +389,13 @@ def _gtt_used_mib() -> int:
 def _preflight(pos_max: int, pool_records: int, prompt_tokens: int, chunk: int) -> dict:
     """Fail-closed UMA preflight before the engine is built, the serve_step37 pattern:
     the step37_engine budget against MemAvailable minus the DM12 OS floor, plus the
-    neighbor's LIVE GTT guard - its pool grows from the ~34.7 GiB resting baseline to
-    ~99 GiB under serving load and the global OOM then takes this process (the 2026-12-05
-    night-chain incident: the byte budget passed at start and the run died within a
-    minute of the neighbor waking), so a start during a burst is refused like serve does."""
+    neighbor's LIVE GTT guard. Router history: with four KV slots its pool grew from the
+    ~34.7 GiB resting baseline to ~99 GiB under serving load and the global OOM then
+    took this process (the 2026-12-05 night-chain incident: the byte budget passed at
+    start and the run died within a minute of the neighbor waking); since 2026-12-06 it
+    runs one slot (ia-local PR #230 - resting 35,074 MiB, 5.4 KiB/token measured), and
+    the historic multi-slot figures are the reversal case in the serving-config decision,
+    so a start during a burst is still refused like serve does."""
     from slotstream_spark.runtime.step37_engine import (
         DM12_FLOOR_MIB, preflight_decide, preflight_need_mib)
     parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk)

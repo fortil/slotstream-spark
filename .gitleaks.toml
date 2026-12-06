@@ -14,3 +14,17 @@ paths = [
 description = "tokens_sha256 in curated capture JSON is a SHA-256 of a token list, not a credential"
 regexes = ['''tokens_sha256"\s*:\s*"[0-9a-f]{64}"''']
 regexTarget = "line"
+
+[[allowlists]]
+description = "Upstream transformers 5.26.0 qwen4_moe modeling vendored verbatim; the docstring example line is not a secret"
+paths = [
+  '''third_party/transformers-5.26.0-qwen4_moe/.*''',
+]
+
+[[allowlists]]
+description = "SHA-256 pins of the vendored tiktoken.model and tokenizer_config in the qwen4 reference tokenizer, not credentials"
+paths = [
+  '''slotstream_spark/model/families/qwen4_tokenizer\.py''',
+]
+regexes = ['''(TIKTOKEN_MODEL|TOKENIZER_CONFIG)_SHA256\s*=\s*"[0-9a-f]{64}"''']
+regexTarget = "line"
