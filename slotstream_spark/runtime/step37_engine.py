@@ -32,6 +32,7 @@ sweeps set bits as it passes. Prefill never touches the pool (it streams whole l
 transiently, which is the IO term of the TTFT model); decode fills it through single-record
 preads (`MixBLoader.expert_records`).
 """
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -62,6 +63,16 @@ RESIDENTS_MIB = 8_200          # quantized residents + dequantized embed + rope 
 RING_MIB = 70                  # 33 rings x 2 x [512, 8, 128] bf16
 DM12_FLOOR_MIB = 12_288        # the coexistence floor the tool keeps for the OS
 WORKSPACE_FIXED_BYTES = 256 * MIB   # q/k/v/att/GEMM temporaries + allocator slack
+# The empirical allocator/RSS overshoot of a PIPELINED serving run: the formula's terms
+# are exact but the caching allocator retains segments and the host staging shows up in
+# MemAvailable on top, ~8-12 GiB measured. Two soak points bound the margin M so the
+# admission line refuses the tight run and accepts the safe one: pool 3200 (formula
+# 62.6 GiB) ended at 2.5 GiB steady free with 3,286 MiB of slack - REFUSED, and pool
+# 2560 (formula 54.8 GiB) ended at 14.5 GiB steady free with 11,456 MiB of slack -
+# ACCEPTED. M = 10,240 sits inside (3,286, 11,456) with room on both sides. The
+# synchronous path keeps NO margin: the decode gate's budget was measured as accepted
+# at 1.1 GiB of slack and survived, so changing it would unground the recorded gate.
+PIPELINED_MARGIN_MIB = 10_240
 
 
 def preflight_need_mib(pos_max: int, pool_records: int, prompt_tokens: int, chunk: int = 256,
@@ -75,20 +86,25 @@ def preflight_need_mib(pos_max: int, pool_records: int, prompt_tokens: int, chun
     records), else the synchronous path's one streamed staging plus one device pool
     (2 x 288 records); the workspace term is chunk-proportional (the fused MoE
     buffers h_buf [chunk*top_k, inter] bf16 and out_rows [chunk*top_k, H] fp32 dominate)
-    plus a fixed allowance for q/k/v/attention/GEMM temporaries. The caller compares
+    plus a fixed allowance for q/k/v/attention/GEMM temporaries; and the pipelined path
+    adds the measured allocator/RSS overshoot (PIPELINED_MARGIN_MIB, bounded by the two
+    soak points in familias-step-h4-measurements.md - the review finding: without it the
+    admission line accepts runs that die to host exhaustion). The caller compares
     against MemAvailable minus the coexistence floor via `preflight_decide`."""
     pool_b = pool_records * RECORD_BYTES
     full_b = pos_max * 2 * HKV * D * 2 * len(STEP37.full_layers)
     prompt_b = prompt_tokens * (SLIDING_CACHES_BYTES_PER_POS + HIDDEN_BYTES_PER_POS)
     transient_b = LAYER_POOL_BYTES * (4 if pipelined_upload else 2) + 400 * MIB
     workspace_b = chunk * (TOPK * INT * 2 + TOPK * H * 4) + WORKSPACE_FIXED_BYTES
+    margin_b = PIPELINED_MARGIN_MIB * MIB if pipelined_upload else 0
     total_b = (residents_mib * MIB + RING_MIB * MIB + pool_b + full_b + prompt_b
-               + transient_b + workspace_b + 512 * MIB)
+               + transient_b + workspace_b + margin_b + 512 * MIB)
     need_mib = -(-total_b // MIB)   # ceil: one conservative rounding of the exact sum
     return {"need_mib": need_mib, "residents_mib": residents_mib, "ring_mib": RING_MIB,
             "pool_mib": pool_b // MIB, "full_caches_mib": full_b // MIB,
             "prompt_mib": prompt_b // MIB, "transient_mib": transient_b // MIB,
-            "workspace_mib": workspace_b // MIB, "total_bytes": total_b}
+            "workspace_mib": workspace_b // MIB, "margin_mib": margin_b // MIB,
+            "total_bytes": total_b}
 
 
 def preflight_decide(need_mib: int, free_mib: int, floor_mib: int = DM12_FLOOR_MIB) -> bool:
@@ -434,6 +450,18 @@ class Step37Engine:
                     pp["free"][moe_buf].record()
         finally:
             if pipe is not None:
+                # a mid-loop exception leaves job j+1 running against the staging
+                # buffers; drain it (swallowing its error - the original one propagates)
+                # and, when exiting abnormally, poison the pipeline so a retry rebuilds
+                # fresh buffers instead of racing the orphan's writes into the pinned
+                # staging or synchronizing its stale ready record
+                if pending is not None:
+                    try:
+                        pending.result()
+                    except Exception:
+                        pass
+                if pp is not None and sys.exc_info()[0] is not None:
+                    self._pipe = None
                 pipe.shutdown(wait=False)
         # handoff: each sliding ring receives the last min(512, T) rows (row p % 512); the
         # rows older than the window are simply dropped, decode never looks at them

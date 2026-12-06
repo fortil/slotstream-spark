@@ -477,22 +477,25 @@ def test_preflight_formula():
     review round: h_buf + out_rows at chunk 8192 alone are 1,280 MiB, more than the old
     fixed slack)."""
     from slotstream_spark.runtime.step37_engine import (
-        DM12_FLOOR_MIB, preflight_decide, preflight_need_mib)
+        DM12_FLOOR_MIB, PIPELINED_MARGIN_MIB, preflight_decide, preflight_need_mib)
+    assert PIPELINED_MARGIN_MIB == 10_240   # bounded by the two soak points (3,286, 11,456)
     ttft = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192, chunk=256)
     assert ttft["pool_mib"] == 4095          # 336 x 12,779,520 B
     assert ttft["full_caches_mib"] == 387    # 8257 x 49,152 B
     assert ttft["prompt_mib"] == 1120        # 8192 x (135,168 + 8,192) B
     assert ttft["transient_mib"] == 14440    # 4 x 288 records (pinned x2 + ping-pong x2) + 400
     assert ttft["workspace_mib"] == 293      # 256 x (8 x 1280 x 2 + 8 x 4096 x 4) + 256 MiB
-    assert ttft["need_mib"] == 29118         # exact byte sum, ceil-rounded once
+    assert ttft["margin_mib"] == 10240       # the measured allocator/RSS overshoot
+    assert ttft["need_mib"] == 39358         # exact byte sum, ceil-rounded once
     big = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192, chunk=8192)
-    assert big["workspace_mib"] == 1440 and big["need_mib"] == 30265
+    assert big["workspace_mib"] == 1440 and big["need_mib"] == 40505
     dec = preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512, chunk=256,
                              pipelined_upload=False)   # decode keeps the measured shape
     assert dec["pool_mib"] == 52406
-    assert dec["need_mib"] == 69011
+    assert dec["need_mib"] == 69011     # no margin on the sync path: its budget is the
+    # measured decode-gate configuration (accepted at 1.1 GiB slack and survived)
     assert preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512,
-                              chunk=256)["need_mib"] == 69011 + 7020   # + 2 staging pools
+                              chunk=256)["need_mib"] == 69011 + 7020 + 10240
     sync = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192,
                               chunk=256, pipelined_upload=False)
     assert sync["transient_mib"] == 7420 and sync["need_mib"] == 22098   # the measured pre-pipeline budget
