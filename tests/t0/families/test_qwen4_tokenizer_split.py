@@ -98,6 +98,35 @@ def test_split_goldens():
     assert tok.split("\xa0\u2028\u3000x") == ["\xa0\u2028", "\u3000x"]
 
 
+def test_unicode_divergence_goldens():
+    """Goldens on code points assigned after UCD 15.0.0: the pieces are asserted exactly as
+    this port produces them, the documented behavior of the interpreter's UCD 15.0.0, where
+    upstream (the UCD 16 of the tiktoken engine) splits differently."""
+    tok = Qwen4Tokenizer.vendored()
+    # U+10D40 is unassigned for the interpreter (UCD 15.0.0), so the leading space joins the
+    # run of non-letter characters as one piece. Upstream reads it as a number (UCD 16) and
+    # parts the space off: [" ", "\U00010D40"] on the UCD 16 engine.
+    assert tok.split(" \U00010D40") == [" \U00010D40"]
+    # U+2EBF0 (CJK Extension I, assigned in UCD 15.1) is unassigned for the interpreter
+    # (UCD 15.0.0), so the tab splits off first and the code point stands alone. Upstream
+    # reads it as a letter (UCD 16) and keeps tab and letter together: ["\t\U0002EBF0"].
+    assert tok.split("\t\U0002EBF0") == ["\t", "\U0002EBF0"]
+
+
+def test_merge_tie_goldens():
+    """The tie cases of the merge, on HARD entries that are single pieces and not whole ranks:
+    every adjacent pair holds the same minimum rank and the leftmost start merges first. The
+    ids are derived from that rule of the tiktoken source over the vendored ranks, not from a
+    published list."""
+    tok = Qwen4Tokenizer.vendored()
+    assert tok._merge(b"]]]") == [4891, 60]
+    assert tok._merge(b"ttt") == [5391, 83]
+    assert tok._merge(b"nnn") == [7136, 77]
+    assert tok.encode_ordinary("]]]") == [4891, 60]
+    assert tok.encode_ordinary("ttt") == [5391, 83]
+    assert tok.encode_ordinary("nnn") == [7136, 77]
+
+
 def test_split_covers_every_corpus_string():
     tok = Qwen4Tokenizer.vendored()
     for text in texts(0, 400) + HARD + LONG:

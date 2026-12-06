@@ -209,7 +209,7 @@ class Qwen4Tokenizer:
         return _vendored_tokenizer()
 
     def _check_id(self, token_id) -> None:
-        if isinstance(token_id, bool) or not isinstance(token_id, int):
+        if type(token_id) is not int:
             raise ValueError(f"token id is not an int: {token_id!r}")
         if not 0 <= token_id < self.n_vocab:
             raise ValueError(f"token id outside [0, {self.n_vocab}): {token_id}")

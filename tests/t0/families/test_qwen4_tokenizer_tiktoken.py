@@ -46,3 +46,14 @@ def test_tiktoken_agrees_id_for_id(enc):
         assert enc.encode(text, allowed_special="all") == ids
         assert enc.encode(text, disallowed_special=()) == tok.tokenize_segment(text)
         assert enc.decode(ids) == tok.decode(ids)
+
+
+def test_the_merge_tie_cases_agree(enc):
+    """The HARD tie cases of the merge: upstream must produce the same derived ids, the ones
+    the leftmost-on-ties rule of the tiktoken source gives over the vendored ranks."""
+    tok = Qwen4Tokenizer.vendored()
+    for text in ["]]]", "ttt", "nnn"]:
+        ids = tok.encode(text)
+        assert enc.encode(text, allowed_special="all") == ids, repr(text)
+        assert enc.encode(text, disallowed_special=()) == tok.tokenize_segment(text), repr(text)
+        assert enc.decode(ids) == tok.decode(ids), repr(text)

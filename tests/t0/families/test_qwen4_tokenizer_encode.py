@@ -76,7 +76,9 @@ def test_whole_vocabulary_sweep():
             cut += 1
     print(f"single-piece ranks that encode to themselves: {whole}")
     print(f"utf-8 ranks the split cuts: {cut}")
-    assert whole >= 100_000
+    assert whole + cut == 247_100
+    assert whole == 247_098
+    assert cut == 2
 
 
 def test_encode_goldens():
@@ -170,5 +172,5 @@ def test_the_encode_runs_with_every_third_party_blocked():
         cwd=ROOT, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     ids = ast.literal_eval(proc.stdout.strip())
-    assert isinstance(ids, list) and all(isinstance(i, int) for i in ids)
+    assert isinstance(ids, list) and all(type(i) is int for i in ids)
     assert 248046 in ids and all(i < 248_320 for i in ids)

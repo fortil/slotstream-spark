@@ -45,6 +45,11 @@ HARD = [
     '<think>',
     'lists. <think>',
     'Reasoning effort is set to high.',
+    # merge ties: every adjacent pair of the repeated pair holds the same minimum rank, so the
+    # leftmost start merges first (the tiktoken rule); none of the three is itself a rank
+    ']]]',
+    'ttt',
+    'nnn',
 ]
 
 _WORDS = ["the", "model", "runs", "tokens", "stream", "cache", "window", "router",

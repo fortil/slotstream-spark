@@ -64,11 +64,6 @@ def test_the_tokenizer_satisfies_the_vendored_protocol(mod):
     assert isinstance(Qwen4Tokenizer.vendored(), mod.TokenizerProtocol)
 
 
-def _readme_call(enc, method, messages):
-    return method(messages, tools=[], add_generation_prompt=True,
-                  reasoning_effort="high", preserve_thinking=True)
-
-
 def test_the_readme_conversation_encodes_to_the_published_ids(enc, golden):
     tok = Qwen4Tokenizer.vendored()
     messages = [{"role": "user",
