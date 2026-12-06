@@ -11,8 +11,8 @@ import pytest
 
 from slotstream_spark.model.families.pack_qwen4 import (
     DM12_FLOOR_BYTES, PACK_BUDGET_BYTES, REPO_ROOT, SUMS_SHA256, MemoryGuard, PackCut,
-    PackInputError, PackRefused, check_out_dir, ensure_oom_score_adj, memory_decide,
-    read_mem_available,
+    PackInputError, PackIntegrityError, PackRefused, check_out_dir, check_sums_pin,
+    ensure_oom_score_adj, memory_decide, read_mem_available, verify_sha256sums,
 )
 
 GIB = 1 << 30
@@ -105,5 +105,32 @@ def test_out_dir_refusals(tmp_path):
 
 def test_sums_pin_is_the_vendored_file():
     import hashlib
-    vendored = REPO_ROOT / "third_party" / "qwen4-35b-a3b-metadata" / "SHA256SUMS.vendored"
-    assert SUMS_SHA256 == hashlib.sha256(vendored.read_bytes()).hexdigest()
+    meta = REPO_ROOT / "third_party" / "qwen4-35b-a3b-metadata"
+    sums = meta / "SHA256SUMS"
+    vendored = meta / "SHA256SUMS.vendored"
+    # the pin is the digest of the SHA256SUMS file the CLI passes by default, not of the
+    # vendored list itself
+    assert SUMS_SHA256 == hashlib.sha256(sums.read_bytes()).hexdigest()
+    # and that digest is the SHA256SUMS entry recorded inside the pinned vendored list
+    entry = next(line.split("  ", 1)[0] for line in vendored.read_text().splitlines()
+                 if line.split("  ", 1)[1].strip() == "SHA256SUMS")
+    assert SUMS_SHA256 == entry
+    assert check_sums_pin() == SUMS_SHA256
+
+
+def test_a_different_sums_file_refused_by_the_default_pin(tmp_path):
+    # one altered digest: this sums file no longer hashes to the pin, so it is refused before
+    # any checkpoint file is read (the required names below are never consulted)
+    text = (REPO_ROOT / "third_party" / "qwen4-35b-a3b-metadata" / "SHA256SUMS").read_text()
+    other = tmp_path / "SHA256SUMS"
+    other.write_text("0" * 64 + text[64:])
+    with pytest.raises(PackInputError):
+        verify_sha256sums(tmp_path, other, ["model-00001-of-00033.safetensors"])
+
+
+def test_sums_pin_refused_when_the_vendored_entry_differs(tmp_path):
+    # the second anti-tamper leg: a vendored list whose SHA256SUMS entry disagrees with the pin
+    vendored = tmp_path / "SHA256SUMS.vendored"
+    vendored.write_text("0" * 64 + "  SHA256SUMS\n")
+    with pytest.raises(PackIntegrityError):
+        check_sums_pin(vendored_path=vendored)

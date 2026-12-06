@@ -333,6 +333,9 @@ DM12_FLOOR_BYTES = 12 << 30
 # and their fp32 quantization transients, 32 MiB table row blocks, 64 MiB copy blocks and the
 # GPU runtime. The first host window measures the peak and may change this.
 PACK_BUDGET_BYTES = 4 << 30
+# pack.json, the progress file and the residents header, on top of the planned artifact bytes
+# the disk preflight of pack() demands before anything is created.
+_PACK_SLACK_BYTES = 2 << 20
 
 
 def read_mem_available(path) -> int:
@@ -427,9 +430,29 @@ def check_out_dir(out, checkpoint_dir, repo_root=REPO_ROOT) -> Path:
 
 
 _VENDORED_META = REPO_ROOT / "third_party" / "qwen4-35b-a3b-metadata"
-# The sha256 of the pinned `SHA256SUMS.vendored` bytes: a different --sums file cannot bless
-# other weights, because verify_sha256sums refuses a sums file whose own digest differs.
-SUMS_SHA256 = hashlib.sha256((_VENDORED_META / "SHA256SUMS.vendored").read_bytes()).hexdigest()
+# The sha256 of the pinned `SHA256SUMS` bytes themselves, so the file the CLI passes by default
+# (--sums third_party/qwen4-35b-a3b-metadata/SHA256SUMS) is exactly the pinned one: verify_sha256sums
+# refuses a sums file whose own digest differs from it.
+SUMS_SHA256 = hashlib.sha256((_VENDORED_META / "SHA256SUMS").read_bytes()).hexdigest()
+
+
+def check_sums_pin(sums_pin: str = SUMS_SHA256, vendored_path=None) -> str:
+    """Double anti-tamper check of the vendored pin.
+
+    `SHA256SUMS.vendored` records the sha256 of `SHA256SUMS`; the pin must equal that entry, so
+    an edited `SHA256SUMS` or an edited vendored list is caught even before any weight is read.
+    `vendored_path` exists for the tests. Returns the pin.
+    """
+    path = Path(vendored_path) if vendored_path is not None \
+        else _VENDORED_META / "SHA256SUMS.vendored"
+    listed = _parse_sums(path.read_bytes(), path)
+    entry = listed.get("SHA256SUMS")
+    if entry is None:
+        raise PackIntegrityError(f"{path}: does not record a SHA256SUMS entry")
+    if entry != sums_pin:
+        raise PackIntegrityError(f"{path}: records sha256 {entry} for SHA256SUMS but the pin is "
+                                 f"{sums_pin}; the vendored metadata does not match the pin")
+    return sums_pin
 
 
 # --- input integrity and quantization -------------------------------------------
@@ -468,20 +491,8 @@ def _hash_file(path, block=HASH_BLOCK) -> str:
         os.close(fd)
 
 
-def verify_sha256sums(checkpoint_dir, sums_path, required, sums_pin: str = SUMS_SHA256) -> str:
-    """Every required file must be listed with its exact sha256 in `sums_path`.
-
-    A sums file whose own sha256 differs from `sums_pin` (default: the vendored pin) is
-    refused: a hand-made sums file cannot bless other weights. Tests pass the fixture's own
-    sums digest. Returns the sha256 of the sums file bytes.
-    """
-    checkpoint_dir = Path(checkpoint_dir)
-    sums_path = Path(sums_path)
-    sums_bytes = sums_path.read_bytes()
-    sums_sha = hashlib.sha256(sums_bytes).hexdigest()
-    if sums_sha != sums_pin:
-        raise PackInputError(f"{sums_path}: its sha256 {sums_sha} differs from the pinned "
-                             f"{sums_pin}; only the pinned SHA256SUMS blesses these weights")
+def _parse_sums(sums_bytes: bytes, sums_path) -> dict[str, str]:
+    """`<64 hex>  <name>` lines -> {name: digest}; a malformed line is a PackInputError."""
     listed: dict[str, str] = {}
     for line in sums_bytes.decode().splitlines():
         if not line.strip():
@@ -490,6 +501,29 @@ def verify_sha256sums(checkpoint_dir, sums_path, required, sums_pin: str = SUMS_
         if len(parts) != 2 or not _HEX64_RE.match(parts[0]):
             raise PackInputError(f"{sums_path}: malformed line {line[:72]!r}")
         listed[parts[1].strip()] = parts[0]
+    return listed
+
+
+def verify_sha256sums(checkpoint_dir, sums_path, required, sums_pin: str = SUMS_SHA256) -> str:
+    """Every required file must be listed with its exact sha256 in `sums_path`.
+
+    A sums file whose own sha256 differs from `sums_pin` (default: the pinned `SHA256SUMS`) is
+    refused: a hand-made sums file cannot bless other weights. A run blessed by the vendored pin
+    is checked twice: the pin must also equal the `SHA256SUMS` entry recorded inside
+    `SHA256SUMS.vendored` (check_sums_pin), so an edited sums file or an edited vendored list is
+    caught before any weight is read. Tests pass the fixture's own sums digest. Returns the
+    sha256 of the sums file bytes.
+    """
+    checkpoint_dir = Path(checkpoint_dir)
+    sums_path = Path(sums_path)
+    sums_bytes = sums_path.read_bytes()
+    sums_sha = hashlib.sha256(sums_bytes).hexdigest()
+    if sums_sha != sums_pin:
+        raise PackInputError(f"{sums_path}: its sha256 {sums_sha} differs from the pinned "
+                             f"{sums_pin}; only the pinned SHA256SUMS blesses these weights")
+    if sums_pin == SUMS_SHA256:
+        check_sums_pin(sums_pin)
+    listed = _parse_sums(sums_bytes, sums_path)
     for name in required:
         if name not in listed:
             raise PackInputError(f"{sums_path}: required file {name} is not listed")
@@ -661,6 +695,7 @@ class Slab:
             self.fresh = True
         else:
             self.fresh = False
+        self._closed = False
 
     def write_at(self, off: int, data) -> None:
         mv = memoryview(data).cast("B") if not isinstance(data, (bytes, bytearray)) \
@@ -684,7 +719,11 @@ class Slab:
             os.posix_fadvise(self.fd, off, n, os.POSIX_FADV_DONTNEED)
 
     def close(self) -> None:
+        """Close the descriptor; a second close is a no-op, so a finally block is safe."""
+        if self._closed:
+            return
         os.close(self.fd)
+        self._closed = True
 
 
 class Progress:
@@ -797,12 +836,15 @@ class SafetensorsStreamWriter:
         self._idx = 0
         self._entry_off = 0
         self._data_off = 0          # absolute offset of the current entry inside the data area
+        self._closed = False
 
     @property
     def header_bytes(self) -> bytes:
         return self._header
 
     def write(self, key: str, chunk) -> None:
+        if self._closed:
+            raise ValueError("write on a closed writer")
         if self._idx >= len(self.entries):
             raise ValueError("write past the last entry")
         ckey, dtype, _shape = self.entries[self._idx]
@@ -824,22 +866,27 @@ class SafetensorsStreamWriter:
             self._entry_off = 0
 
     def close(self) -> int:
+        if self._closed:
+            raise ValueError("writer is closed")
         if self._idx != len(self.entries) or self._entry_off:
             raise ValueError(f"incomplete file: entry {self._idx} holds {self._entry_off} of "
                              f"{self._entry_bytes[self._idx] if self._idx < len(self.entries)
                                                 else 0} B")
         os.fsync(self._fd)
         os.close(self._fd)
+        self._closed = True
         return self._pos + self._data_bytes
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
-        try:
-            os.close(self._fd)
-        except OSError:
-            pass
+        if not self._closed:       # exception path: release the descriptor, no completeness check
+            self._closed = True
+            try:
+                os.close(self._fd)
+            except OSError:
+                pass
 
 
 # --- pack stages -----------------------------------------------------------------
@@ -892,7 +939,7 @@ def pack_ngram(ck, inv: Inventory, sizes: dict, geom: PackGeometry, quantizer, p
                 q, sc, bi = quantize_rows(quantizer, rows, geom.ngram_bits, geom.group_size)
                 encoded = encode_rows(q, sc, bi)
                 slab.write_at(shard_off + r0 * row_bytes, encoded)
-                h.update(encoded.tobytes())
+                h.update(encoded)          # uint8 C-order array: hashlib reads the buffer
             slab.sync(shard_off, sizes["ngram_shard_bytes"])
             sha = h.hexdigest()
             progress.record("ngram", s, sha)
@@ -941,7 +988,7 @@ def pack_experts(ck, inv: Inventory, sizes: dict, geom: PackGeometry, quantizer,
                 buffer[e * record_bytes:(e + 1) * record_bytes] = rec
             slab.write_at(layer * sizes["layer_bytes"], buffer)
             slab.sync(layer * sizes["layer_bytes"], sizes["layer_bytes"])
-            sha = hashlib.sha256(buffer.tobytes()).hexdigest()
+            sha = hashlib.sha256(buffer).hexdigest()      # uint8 buffer, no copy
             progress.record("experts", layer, sha)
             hashes[layer] = sha
             if on_unit is not None:
@@ -951,8 +998,9 @@ def pack_experts(ck, inv: Inventory, sizes: dict, geom: PackGeometry, quantizer,
         slab.close()
 
 
-def check_anchors(paths: ArtifactPaths, anchors: dict[int, tuple], sizes: dict) -> int:
-    """Read every anchor back from `ngram.bin.tmp`, decode with C5 and compare.
+def check_anchors(paths: ArtifactPaths, anchors: dict[int, tuple], sizes: dict,
+                  spec=QWEN4) -> int:
+    """Read every anchor back from `ngram.bin.tmp`, decode with C5 through `spec` and compare.
 
     Any differing id is a PackIntegrityError naming every one of them; nothing has been
     renamed and the experts stage has not run. Returns the number of anchors checked.
@@ -967,7 +1015,7 @@ def check_anchors(paths: ArtifactPaths, anchors: dict[int, tuple], sizes: dict) 
             if len(buf) != row_bytes:
                 raise PackIntegrityError(f"anchor id {rid}: short read of {len(buf)} B")
             qg, sg, bg = qwen4_artifact.decode_ngram_rows(
-                QWEN4, np.frombuffer(buf, dtype=np.uint8).reshape(1, row_bytes))
+                spec, np.frombuffer(buf, dtype=np.uint8).reshape(1, row_bytes))
             if not (np.array_equal(qg[0], q) and np.array_equal(sg[0], sc)
                     and np.array_equal(bg[0], bi)):
                 bad.append(rid)
@@ -1054,50 +1102,58 @@ def pack_residents(ck, inv: Inventory, entries: list[tuple], geom: PackGeometry,
     except ValueError as e:
         raise PackIntegrityError(f"residents layout refused: {e}") from e
     raw_sha: dict[str, str] = {}
-    i = 0
-    while i < len(entries):
-        name, part, key, dtype, shape = entries[i]
-        if part == "" and dtype == "I64":
-            blob = ck.read_bytes(name)
-            values = np.frombuffer(blob, dtype=np.int64)
-            if not np.array_equal(values, np.array(_buffer_values_for(name, geom), np.int64)):
-                raise PackIntegrityError(f"{name}: buffer values differ from the spec")
-            writer.write(key, blob)
-            raw_sha[name] = hashlib.sha256(blob).hexdigest()
-            i += 1
-        elif part == "qwords":
-            _, _, q_key, _dt, q_shape = entries[i]
-            _n1, _p2, s_key, _dt2, s_shape = entries[i + 1]
-            _n3, _p3, b_key, _dt3, b_shape = entries[i + 2]
-            rows = q_shape[0]
-            k = q_shape[1] * 32 // geom.residents_bits        # the source tensor's K
-            row_bytes = k * 2
-            gs = geom.group_size
-            scale_parts, bias_parts = [], []
-            for r0 in range(0, rows, QUANT_BLOCK_ROWS):
-                r1 = min(r0 + QUANT_BLOCK_ROWS, rows)
-                blob = ck.read_bytes(name, start=r0 * row_bytes, length=(r1 - r0) * row_bytes)
-                w = np.frombuffer(blob, dtype=np.uint16).reshape(r1 - r0, k)
-                q, sc, bi = quantize_rows(quantizer, w, geom.residents_bits, gs)
-                writer.write(q_key, qwen4_artifact.pack_codes(q, geom.residents_bits))
-                if sc.shape != (r1 - r0, k // gs) or bi.shape != (r1 - r0, k // gs):
-                    raise PackIntegrityError(f"{name}: scale or bias block is not 2-D "
-                                             f"{(r1 - r0, k // gs)}")
-                scale_parts.append(np.ascontiguousarray(sc, dtype="<u2"))
-                bias_parts.append(np.ascontiguousarray(bi, dtype="<u2"))
-            writer.write(s_key, b"".join(a.tobytes() for a in scale_parts))
-            writer.write(b_key, b"".join(a.tobytes() for a in bias_parts))
-            i += 3
-        else:
-            total = DTYPE_BYTES[dtype] * int(np.prod(shape, dtype=np.int64))
-            h = hashlib.sha256()
-            for off in range(0, total, COPY_BLOCK):
-                chunk = ck.read_bytes(name, start=off, length=min(COPY_BLOCK, total - off))
-                writer.write(key, chunk)
-                h.update(chunk)
-            raw_sha[name] = h.hexdigest()
-            i += 1
-    writer.close()
+    try:
+        # the writer is a context manager: any failure inside the loop releases the descriptor,
+        # and close() still refuses an incomplete file before the descriptor is marked closed
+        with writer:
+            i = 0
+            while i < len(entries):
+                name, part, key, dtype, shape = entries[i]
+                if part == "" and dtype == "I64":
+                    blob = ck.read_bytes(name)
+                    values = np.frombuffer(blob, dtype=np.int64)
+                    if not np.array_equal(values, np.array(_buffer_values_for(name, geom),
+                                                           np.int64)):
+                        raise PackIntegrityError(f"{name}: buffer values differ from the spec")
+                    writer.write(key, blob)
+                    raw_sha[name] = hashlib.sha256(blob).hexdigest()
+                    i += 1
+                elif part == "qwords":
+                    _, _, q_key, _dt, q_shape = entries[i]
+                    _n1, _p2, s_key, _dt2, s_shape = entries[i + 1]
+                    _n3, _p3, b_key, _dt3, b_shape = entries[i + 2]
+                    rows = q_shape[0]
+                    k = q_shape[1] * 32 // geom.residents_bits        # the source tensor's K
+                    row_bytes = k * 2
+                    gs = geom.group_size
+                    scale_parts, bias_parts = [], []
+                    for r0 in range(0, rows, QUANT_BLOCK_ROWS):
+                        r1 = min(r0 + QUANT_BLOCK_ROWS, rows)
+                        blob = ck.read_bytes(name, start=r0 * row_bytes,
+                                             length=(r1 - r0) * row_bytes)
+                        w = np.frombuffer(blob, dtype=np.uint16).reshape(r1 - r0, k)
+                        q, sc, bi = quantize_rows(quantizer, w, geom.residents_bits, gs)
+                        writer.write(q_key, qwen4_artifact.pack_codes(q, geom.residents_bits))
+                        if sc.shape != (r1 - r0, k // gs) or bi.shape != (r1 - r0, k // gs):
+                            raise PackIntegrityError(f"{name}: scale or bias block is not 2-D "
+                                                     f"{(r1 - r0, k // gs)}")
+                        scale_parts.append(np.ascontiguousarray(sc, dtype="<u2"))
+                        bias_parts.append(np.ascontiguousarray(bi, dtype="<u2"))
+                    writer.write(s_key, b"".join(a.tobytes() for a in scale_parts))
+                    writer.write(b_key, b"".join(a.tobytes() for a in bias_parts))
+                    i += 3
+                else:
+                    total = DTYPE_BYTES[dtype] * int(np.prod(shape, dtype=np.int64))
+                    h = hashlib.sha256()
+                    for off in range(0, total, COPY_BLOCK):
+                        chunk = ck.read_bytes(name, start=off, length=min(COPY_BLOCK, total - off))
+                        writer.write(key, chunk)
+                        h.update(chunk)
+                    raw_sha[name] = h.hexdigest()
+                    i += 1
+            writer.close()
+    except ValueError as e:
+        raise PackIntegrityError(f"residents write failed: {e}") from e
     return raw_sha
 
 
@@ -1129,13 +1185,13 @@ def pack(checkpoint_dir, out_dir, quantizer, geom: PackGeometry | None = None, *
          on_unit=None, sums_pin: str = SUMS_SHA256, spec=QWEN4) -> dict:
     """Pack the checkpoint into the three artifact files plus `pack.json`, never a manifest.
 
-    Order: the memory preflight and the refusals, the input integrity, the inventory and the
-    anchors (nothing created so far), then the n-gram stage, the anchor check, the experts
-    stage, the residents stage and the raw compare, the two point-1 verifiers, the three
-    renames and `pack.json`. A crash between the renames leaves finals without `pack.json`,
-    which the loader refuses: the recovery is to delete the finals and repack. `sums_pin`
-    defaults to the vendored pin and `spec` is the artifact spec (QWEN4); only the fixture
-    tests pass another pin or spec.
+    Order: the memory preflight and the refusals, the input integrity, the inventory, the
+    anchors and the disk preflight (nothing created so far), then the n-gram stage, the anchor
+    check, the experts stage, the residents stage and the raw compare, the two point-1
+    verifiers, the three renames and `pack.json`. A crash between the renames leaves finals
+    without `pack.json`, which the loader refuses: the recovery is to delete the finals and
+    repack. `sums_pin` defaults to the vendored pin and `spec` is the artifact spec (QWEN4);
+    only the fixture tests pass another pin or spec.
     """
     global PACK_RAN
     PACK_RAN = True
@@ -1164,6 +1220,17 @@ def pack(checkpoint_dir, out_dir, quantizer, geom: PackGeometry | None = None, *
         sizes = planned_sizes(inv, ck_table, geom)
         entries = resident_entries(inv, ck_table, geom)
         anchors = read_anchors(ck, inv, geom, quantizer)
+        # disk preflight before anything is created: the three slabs need the planned bytes
+        planned_total = sizes["experts_bytes"] + sizes["ngram_bytes"] \
+            + sizes["resident_tensor_bytes"]
+        probe = out_dir
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        st = os.statvfs(probe)
+        free_bytes = st.f_bavail * st.f_frsize
+        if free_bytes < planned_total + _PACK_SLACK_BYTES:
+            raise PackRefused(f"the output filesystem holds {free_bytes} B free, the planned "
+                              f"artifact is {planned_total} B plus the pack slack")
         out_dir.mkdir(parents=True, exist_ok=True)
         progress = Progress(paths.progress, {"geometry": geom.digest(),
                                              "quantizer": quantizer.identity,
@@ -1171,7 +1238,7 @@ def pack(checkpoint_dir, out_dir, quantizer, geom: PackGeometry | None = None, *
                                              "index_sha256": ck.index_sha256})
         shard_hashes = pack_ngram(ck, inv, sizes, geom, quantizer, paths, progress, guard,
                                   on_unit=on_unit)
-        anchors_checked = check_anchors(paths, anchors, sizes)
+        anchors_checked = check_anchors(paths, anchors, sizes, spec=spec)
         layer_hashes = pack_experts(ck, inv, sizes, geom, quantizer, paths, progress, guard,
                                     on_unit=on_unit)
         raw_sha = pack_residents(ck, inv, entries, geom, quantizer, paths, guard)

@@ -63,12 +63,16 @@ def main(argv=None, quantizer_factory=None, *, geom=None, spec=QWEN4, sums_pin=N
     """
     args = _parser().parse_args(argv)
     result = {"stage": args.command, "ok": False, "exit_code": None}
+    cap = os.environ.get("CAP")
+    cap_ok = False
     try:
+        if cap:
+            # the capture directory is validated before every other check: a CAP inside the
+            # repository or the checkpoint refuses the run, and nothing is ever written there
+            check_out_dir(cap, args.checkpoint)
+            cap_ok = True
         ensure_oom_score_adj(args.oom_adj_path)
         out_dir = check_out_dir(args.out, args.checkpoint)
-        cap = os.environ.get("CAP")
-        if cap:
-            check_out_dir(cap, args.checkpoint)
         MemoryGuard(args.meminfo).preflight()
         if quantizer_factory is not None:
             quantizer = quantizer_factory(args.device)
@@ -92,13 +96,14 @@ def main(argv=None, quantizer_factory=None, *, geom=None, spec=QWEN4, sums_pin=N
         result.update(ok=False, exit_code=e.exit_code, error=str(e))
     except ImportError as e:      # the GPU quantizer needs torch, the Mac does not have it
         result.update(ok=False, exit_code=2, error=f"torch is required on the host: {e}")
-    except (OSError, RuntimeError) as e:
+    except (OSError, RuntimeError, ValueError) as e:
+        # ValueError covers a pack.json that is not valid JSON, refused before anything else
         result.update(ok=False, exit_code=2, error=f"{type(e).__name__}: {e}")
     line = json.dumps(result, default=str)
     print(line)
-    if os.environ.get("CAP"):
+    if cap and cap_ok:             # only a validated capture directory is ever written to
         try:                       # best effort: a capture failure never changes the exit code
-            cap_dir = Path(os.environ["CAP"])
+            cap_dir = Path(cap)
             cap_dir.mkdir(parents=True, exist_ok=True)
             (cap_dir / "pack_qwen4.json").write_text(line)
         except OSError as e:

@@ -144,12 +144,16 @@ def test_np_quantizer_constant_group():
 
 def test_np_quantizer_matches_the_canonical_quantizer():
     pytest.importorskip("torch")
+    import torch
     from slotstream_spark.model.families.quantize import quantize_affine_groups
     rng = np.random.default_rng(7)
     w = bf16_bits(rng.standard_normal((64, 256)) * 0.05)
     w[0, :64] = bf16_bits(np.full(64, 0.5, dtype=np.float32))
-    q_ref, s_ref, b_ref = quantize_affine_groups(w, bits=6, group_size=64, device="cpu")
+    # the canonical signature: a bf16 tensor, bits and gs positional, no device argument
+    t = torch.from_numpy(np.ascontiguousarray(w).view(np.int16)).view(torch.bfloat16)
+    q_ref, s_ref, b_ref = quantize_affine_groups(t, 6, 64)
     q_np, s_np, b_np = NpQuantizer()(w, 6, 64)
-    assert np.array_equal(q_np, q_ref)
-    assert np.array_equal(s_np, s_ref)
-    assert np.array_equal(b_np, b_ref)
+    assert np.array_equal(q_np, q_ref.numpy())
+    # the bf16 scales and biases come back as uint16 views, the way torch_quantizer converts
+    assert np.array_equal(s_np, s_ref.view(torch.int16).numpy().view(np.uint16))
+    assert np.array_equal(b_np, b_ref.view(torch.int16).numpy().view(np.uint16))

@@ -22,9 +22,11 @@ CLI = ROOT / "tools" / "amd" / "pack_qwen4.py"
 FREE_KB = 67_108_864
 
 
-def _run(args, ckpt, cwd=ROOT):
+def _run(args, ckpt, cwd=ROOT, extra_env=None):
     env = dict(os.environ)
     env.pop("CAP", None)
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run([sys.executable, str(CLI)] + args, cwd=cwd, env=env,
                           capture_output=True, text=True)
 
@@ -88,6 +90,46 @@ def test_missing_meminfo_refused_exit_75(tmp_path):
     assert not out.exists()
 
 
+def test_cap_inside_the_repo_refused(tmp_path):
+    ckpt = tmp_path / "ckpt"
+    write_synth_qwen4(ckpt)
+    adj = tmp_path / "adj"
+    adj.touch()
+    cap = ROOT / "build" / "pack-qwen4-cap-test"
+    r = _run(["pack", "--checkpoint", str(ckpt), "--out", str(tmp_path / "artifact"),
+              "--oom-adj-path", str(adj)], tmp_path, extra_env={"CAP": str(cap)})
+    assert r.returncode == 2
+    assert not cap.exists()            # a refused CAP never creates a directory, let alone writes
+
+
+def test_cap_inside_the_checkpoint_refused(tmp_path):
+    ckpt = tmp_path / "ckpt"
+    write_synth_qwen4(ckpt)
+    adj = tmp_path / "adj"
+    adj.touch()
+    cap = ckpt / "capture"
+    r = _run(["pack", "--checkpoint", str(ckpt), "--out", str(tmp_path / "artifact"),
+              "--oom-adj-path", str(adj)], tmp_path, extra_env={"CAP": str(cap)})
+    assert r.returncode == 2
+    assert not cap.exists()
+
+
+def test_cap_capture_written_when_the_directory_is_valid(tmp_path):
+    ckpt = tmp_path / "ckpt"
+    write_synth_qwen4(ckpt)
+    adj = tmp_path / "adj"
+    adj.touch()
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text("MemAvailable:    1024 kB\n")   # the run itself is refused with exit 75
+    cap = tmp_path / "cap"
+    r = _run(["pack", "--checkpoint", str(ckpt), "--out", str(tmp_path / "artifact"),
+              "--meminfo", str(meminfo), "--oom-adj-path", str(adj)], tmp_path,
+             extra_env={"CAP": str(cap)})
+    assert r.returncode == 75
+    line = json.loads((cap / "pack_qwen4.json").read_text())
+    assert line["exit_code"] == 75 and line["ok"] is False
+
+
 def _cli_module():
     spec = importlib.util.spec_from_file_location("pack_qwen4_cli", CLI)
     mod = importlib.util.module_from_spec(spec)
@@ -129,6 +171,25 @@ def test_full_pack_and_verify_in_process(fx, monkeypatch, capsys):
     assert line["ok"] is False and line["mismatches"] >= 1
     assert (copy / "verify-report.json").exists()
     assert not (copy / "manifest.json").exists()
+
+
+def test_corrupt_pack_json_gives_exit_2(fx, monkeypatch, capsys):
+    monkeypatch.delenv("CAP", raising=False)
+    mod = _cli_module()
+    hooks = dict(geom=fx["fx"]["geometry"], spec=fx["fx"]["spec"], sums_pin=fx["fx"]["sums"])
+    assert mod.main(_cli_args(fx, "pack"), quantizer_factory=lambda device: NpQuantizer(),
+                    **hooks) == 0
+    copy = fx["tmp"] / "copy-corrupt"
+    shutil.copytree(fx["out"], copy)
+    (copy / "manifest.json").unlink(missing_ok=True)  # pack() never writes one; verify must not
+    (copy / "pack.json").write_bytes(b"{ not json")   # a corrupt pack.json is a usage error
+    fx["out"] = copy
+    rc = mod.main(_cli_args(fx, "verify", ["--allow-same-process"]),
+                  quantizer_factory=lambda device: NpQuantizer(), **hooks)
+    assert rc == 2
+    line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert line["exit_code"] == 2
+    assert line["error"].startswith("JSONDecodeError")
 
 
 def test_np_quantizer_identity():

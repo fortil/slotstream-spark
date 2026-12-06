@@ -5,6 +5,7 @@ before creating anything, and leaves no final file when two shard rows are mispl
 """
 import hashlib
 import json
+import os
 
 import numpy as np
 import pytest
@@ -102,6 +103,18 @@ def test_residents_layout_against_the_spec(env):
 
 def test_low_memory_refuses_before_any_file(env):
     env["meminfo"].write_text("MemAvailable:    16777215 kB\n")        # 1 KiB under the fit
+    with pytest.raises(PackRefused):
+        _pack(env)
+    assert not env["out"].exists()
+
+
+def test_disk_shortage_refuses_before_the_output_dir(env, monkeypatch):
+    # pack() checks the free space of the output filesystem before it creates anything
+    class _Full:
+        f_bavail = 0
+        f_frsize = 4096
+
+    monkeypatch.setattr(os, "statvfs", lambda _p: _Full())
     with pytest.raises(PackRefused):
         _pack(env)
     assert not env["out"].exists()
