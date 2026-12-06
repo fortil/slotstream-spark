@@ -189,8 +189,15 @@ def _dump(args, spec, chunk_bytes) -> int:
         # 130.5 GiB on a 65.26 GiB bf16 model before the later cast could halve it
         # (found by the first real dump: the container died with SIGKILL at the build)
         build_dtype = torch.bfloat16 if args.dtype == "bfloat16" else torch.float32
-        with torch.device("meta"), torch.set_default_dtype(build_dtype):
-            model = Qwen4MoeForCausalLM(config)
+        with torch.device("meta"):
+            # set_default_dtype returns None: it is a global set and restore, not a
+            # context manager (the second real-run defect; the Mac cannot build a model)
+            previous = torch.get_default_dtype()
+            torch.set_default_dtype(build_dtype)
+            try:
+                model = Qwen4MoeForCausalLM(config)
+            finally:
+                torch.set_default_dtype(previous)
         if args.table == "rows":
             gather = RowGather(weights, dtype)
             # only the inner embedding module swaps: the whole ple_embedding owns the

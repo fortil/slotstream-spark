@@ -16,6 +16,7 @@ Source and revision: see `REVISION` (a Hugging Face repository and commit; the s
 | `SHA256SUMS.vendored` | SHA-256 of every file of this folder as it is kept here. It passes in place. |
 | `tokenizer_config.json` | Settings of the reference tokenizer. |
 | `tokenization_qwen4.py`, `encoding_qwen4.py` | The reference tokenizer and chat encoding. They need `tiktoken`. |
+| `tiktoken.model` | The BPE ranks of the reference tokenizer (248,044 lines, 4.8 MB). Vendored since build phase point 4 with its hash pinned to `SHA256SUMS` line 47. |
 | `tokenizer-compat/tokenizer_config.json` | Settings of the compatibility tokenizer. |
 | `tokenizer-compat/chat_template.jinja` | The Jinja chat template, kept by the source repository for compatibility. Its text output matches the reference encoder, its token ids do not always (see `README-tokenizer.md`). |
 | `processing_qwen4.py`, `qwen4_detector.py` | The multimodal processor and the tool-call detector of the source repository, kept for completeness. |
@@ -24,6 +25,6 @@ Source and revision: see `REVISION` (a Hugging Face repository and commit; the s
 | `MODEL_CARD.md` | The model card of the source repository (it was `README.md` there). |
 | `LICENSE` | Apache License 2.0. |
 
-Not copied, because they are data files: `tiktoken.model` (4.8 MB), `tokenizer-compat/tokenizer.json` (13.3 MB), `tokenizer-compat/vocab.json` (7.0 MB), `tokenizer-compat/merges.txt` (3.6 MB) and the 33 weight shards (113.66 GB). `SHA256SUMS` lists their hashes.
+Not copied, because they are data files: `tokenizer-compat/tokenizer.json` (13.3 MB), `tokenizer-compat/vocab.json` (7.0 MB), `tokenizer-compat/merges.txt` (3.6 MB) and the 33 weight shards (113.66 GB). `SHA256SUMS` lists their hashes.
 
 The official model code is not in this repository: it is part of transformers 5.26.0 (`models/qwen4_moe`), kept unchanged in `../transformers-5.26.0-qwen4_moe/` under Apache-2.0.
