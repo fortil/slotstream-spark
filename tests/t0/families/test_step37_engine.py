@@ -110,6 +110,10 @@ class _AliasSource:
     def layer_pool_host(self, pool_layer):
         return self.cpu.repeat(STEP37.num_experts // 8, 1)
 
+    def layer_pool_host_into(self, pool_layer, out):
+        out.copy_(self.layer_pool_host(pool_layer))
+        return out
+
 
 class _ZeroSource:
     def fetch(self, pool_layer, experts):
@@ -478,14 +482,20 @@ def test_preflight_formula():
     assert ttft["pool_mib"] == 4095          # 336 x 12,779,520 B
     assert ttft["full_caches_mib"] == 387    # 8257 x 49,152 B
     assert ttft["prompt_mib"] == 1120        # 8192 x (135,168 + 8,192) B
-    assert ttft["transient_mib"] == 7420     # 2 x 288 records + 400 staging headroom
+    assert ttft["transient_mib"] == 14440    # 4 x 288 records (pinned x2 + ping-pong x2) + 400
     assert ttft["workspace_mib"] == 293      # 256 x (8 x 1280 x 2 + 8 x 4096 x 4) + 256 MiB
-    assert ttft["need_mib"] == 22098         # exact byte sum, ceil-rounded once
+    assert ttft["need_mib"] == 29118         # exact byte sum, ceil-rounded once
     big = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192, chunk=8192)
-    assert big["workspace_mib"] == 1440 and big["need_mib"] == 23245
-    dec = preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512, chunk=256)
+    assert big["workspace_mib"] == 1440 and big["need_mib"] == 30265
+    dec = preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512, chunk=256,
+                             pipelined_upload=False)   # decode keeps the measured shape
     assert dec["pool_mib"] == 52406
     assert dec["need_mib"] == 69011
+    assert preflight_need_mib(pos_max=832, pool_records=4300, prompt_tokens=512,
+                              chunk=256)["need_mib"] == 69011 + 7020   # + 2 staging pools
+    sync = preflight_need_mib(pos_max=8257, pool_records=336, prompt_tokens=8192,
+                              chunk=256, pipelined_upload=False)
+    assert sync["transient_mib"] == 7420 and sync["need_mib"] == 22098   # the measured pre-pipeline budget
     # the accept/refuse branches at the threshold, with a substituted MemAvailable
     assert preflight_decide(ttft["need_mib"], DM12_FLOOR_MIB + ttft["need_mib"])
     assert preflight_decide(ttft["need_mib"], DM12_FLOOR_MIB + ttft["need_mib"] + 1)

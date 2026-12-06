@@ -54,8 +54,9 @@ def _gtt_used_mib() -> int:
 
 
 def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int,
-               chunk: int) -> dict:
-    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk)
+               chunk: int, pipelined: bool) -> dict:
+    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk,
+                               pipelined_upload=pipelined)
     free = _free_mem_mib()
     gtt = _gtt_used_mib()
     # two guards: the byte budget against free memory, and the neighbor's LIVE footprint
@@ -64,7 +65,8 @@ def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int,
     # the start-time free memory said
     ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB) and \
         gtt <= NEIGHBOR_BASELINE_GTT_MIB + NEIGHBOR_SLACK_MIB
-    line = (f"preflight[{mode}]: need {parts['need_mib']} MiB (residents "
+    path = "pipelined" if pipelined else "sync"
+    line = (f"preflight[{mode}/{path}]: need {parts['need_mib']} MiB (residents "
             f"{parts['residents_mib']} + pool {pool_records} x {RECORD_BYTES // MIB} MiB "
             f"+ full caches {parts['full_caches_mib']} + prompt {parts['prompt_mib']} + "
             f"transient layer pool/staging {parts['transient_mib']} + chunk workspaces "
@@ -106,10 +108,15 @@ def run(args):
     pool_records = args.pool_records
     if pool_records is None:
         pool_records = {"ttft": 336, "smoke": 1024, "decode": 4300}[args.mode]
-    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens, args.chunk)
+    # the pipelined upload needs two pinned host staging buffers + two device ping-pong
+    # pools (+7,020 MiB transient); decode mode keeps the measured synchronous shape so
+    # the pool budget that closed the decode gate stays exactly what was measured
+    pipelined = args.mode != "decode" and not args.sync_upload
+    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens, args.chunk,
+                     pipelined)
     t0 = time.perf_counter()
     engine = Step37Engine.from_artifact(str(args.artifact), pool_records=pool_records,
-                                        pos_max=pos_max)
+                                        pos_max=pos_max, pipelined_upload=pipelined)
     print(f"residents + pool ready in {time.perf_counter() - t0:.0f}s "
           f"(pool {pool_records} records, pos_max {pos_max})", flush=True)
     full = _prompt_ids(args, args.prompt_tokens + 1)
@@ -118,7 +125,7 @@ def run(args):
     summary = {"mode": args.mode, "artifact": str(args.artifact),
                "prompt_tokens": args.prompt_tokens, "max_new": args.max_new,
                "chunk": args.chunk, "pool_records": pool_records, "pos_max": pos_max,
-               "preflight": pre}
+               "pipelined_upload": pipelined, "preflight": pre}
 
     if args.mode == "ttft":
         if args.sweep:
@@ -233,6 +240,10 @@ def main():
                          "(51.18 GiB, the conservative side of the 55 GiB DM12 budget)")
     ap.add_argument("--out", type=Path, default=None,
                     help="optional JSON copy (a /cache path; stdout is always printed)")
+    ap.add_argument("--sync-upload", action="store_true",
+                    help="force the synchronous pool upload path (default: the pipelined "
+                         "pinned upload for smoke/ttft, synchronous for decode, whose "
+                         "measured gate configuration must not change)")
     args = ap.parse_args()
     defaults = {"smoke": (256, 32), "ttft": (8192, 1), "decode": (512, 256)}
     if args.prompt_tokens is None:

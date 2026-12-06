@@ -99,6 +99,29 @@ class MixBLoader:
             del data
         return out
 
+    def pool_layer_host_into(self, pool_layer: int, out: torch.Tensor) -> torch.Tensor:
+        """Chunked readinto of one pool layer into a PREALLOCATED contiguous host buffer -
+        the pinned staging of the serving prefill's upload pipeline: no per-call
+        allocation and the record bytes land directly in the pinned pages the async
+        device copy reads, instead of a fresh pageable tensor per layer."""
+        self._check_pool_layer(pool_layer)
+        rec_bytes = STEP37.expert_record.bytes_total
+        words = rec_bytes // 4
+        if out.dtype != torch.int32 or tuple(out.shape) != (self.num_experts, words) \
+                or not out.is_contiguous():
+            raise ValueError(f"out must be contiguous int32 [{self.num_experts}, {words}]")
+        step = max(1, min(32, self.num_experts))
+        flat = out.numpy().reshape(-1)
+        with open(self._experts_path(), "rb") as f:
+            for c0 in range(0, self.num_experts, step):
+                n = min(step, self.num_experts - c0)
+                f.seek((pool_layer * self.num_experts + c0) * rec_bytes)
+                got = f.readinto(flat[c0 * words:(c0 + n) * words])
+                if got != n * rec_bytes:
+                    raise IOError(f"short read of pool layer {pool_layer} "
+                                  f"records {c0}..{c0 + n}")
+        return out
+
     def _check_pool_layer(self, pool_layer: int):
         if not 0 <= pool_layer < self.num_pool_layers:
             raise ValueError(f"pool layer {pool_layer} out of range 0..{self.num_pool_layers - 1}")

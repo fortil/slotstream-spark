@@ -65,19 +65,22 @@ WORKSPACE_FIXED_BYTES = 256 * MIB   # q/k/v/att/GEMM temporaries + allocator sla
 
 
 def preflight_need_mib(pos_max: int, pool_records: int, prompt_tokens: int, chunk: int = 256,
-                       residents_mib: int = RESIDENTS_MIB) -> dict:
+                       residents_mib: int = RESIDENTS_MIB,
+                       pipelined_upload: bool = True) -> dict:
     """Conservative peak-memory budget of one engine run in MiB (the tool's preflight
     arithmetic). Every component is computed in BYTES, accumulated exactly and rounded UP
     once at the end. The pool counts fully committed (lazy commit is not assumed); the
-    transient term covers one 288-record layer pool on the device with its streamed
-    staging buffer in flight; the workspace term is chunk-proportional (the fused MoE
+    transient term covers the prefill's layer-pool residency: with the pipelined upload
+    two pinned host staging buffers plus the two ping-pong device pools (4 x 288
+    records), else the synchronous path's one streamed staging plus one device pool
+    (2 x 288 records); the workspace term is chunk-proportional (the fused MoE
     buffers h_buf [chunk*top_k, inter] bf16 and out_rows [chunk*top_k, H] fp32 dominate)
     plus a fixed allowance for q/k/v/attention/GEMM temporaries. The caller compares
     against MemAvailable minus the coexistence floor via `preflight_decide`."""
     pool_b = pool_records * RECORD_BYTES
     full_b = pos_max * 2 * HKV * D * 2 * len(STEP37.full_layers)
     prompt_b = prompt_tokens * (SLIDING_CACHES_BYTES_PER_POS + HIDDEN_BYTES_PER_POS)
-    transient_b = LAYER_POOL_BYTES * 2 + 400 * MIB   # device pool + streamed staging headroom
+    transient_b = LAYER_POOL_BYTES * (4 if pipelined_upload else 2) + 400 * MIB
     workspace_b = chunk * (TOPK * INT * 2 + TOPK * H * 4) + WORKSPACE_FIXED_BYTES
     total_b = (residents_mib * MIB + RING_MIB * MIB + pool_b + full_b + prompt_b
                + transient_b + workspace_b + 512 * MIB)
@@ -147,6 +150,11 @@ class MixBRecordSource:
     def layer_pool_host(self, pool_layer: int) -> torch.Tensor:
         """Host-only read (the prefetch thread's job); the caller uploads once."""
         return self.loader.pool_layer_host(pool_layer)
+
+    def layer_pool_host_into(self, pool_layer: int, out: torch.Tensor) -> torch.Tensor:
+        """The pipelined variant: chunked readinto of a preallocated (pinned) host
+        buffer, the staging the async device copy reads from."""
+        return self.loader.pool_layer_host_into(pool_layer, out)
 
 
 class Step37Pool:
@@ -245,11 +253,13 @@ class Step37Engine:
     size in expert records (0 keeps the allocation off, prefill-only use)."""
 
     def __init__(self, weights: dict, source, *, pool_records: int = 0, pos_max: int = 34_816,
-                 device="cuda"):
+                 device="cuda", pipelined_upload: bool = True):
         self.weights = weights
         self.source = source
         self.device = device
         self.pos_max = int(pos_max)
+        self.pipelined_upload = bool(pipelined_upload)
+        self._pipe = None          # lazily built upload pipeline (pinned + ping-pong)
         self.pos = 0
         self.pool = Step37Pool(pool_records, source, device=device) if pool_records else None
         self._pool_measure = False
@@ -269,10 +279,12 @@ class Step37Engine:
 
     @classmethod
     def from_artifact(cls, directory, *, pool_records: int = 4300, pos_max: int = 34_816,
-                      device="cuda", num_experts: int | None = None):
+                      device="cuda", num_experts: int | None = None,
+                      pipelined_upload: bool = True):
         loader = MixBLoader(directory, num_experts=num_experts)
         return cls(load_weights(loader, device=device), MixBRecordSource(loader),
-                   pool_records=pool_records, pos_max=pos_max, device=device)
+                   pool_records=pool_records, pos_max=pos_max, device=device,
+                   pipelined_upload=pipelined_upload)
 
     def reset(self):
         """Fresh sequence (positions restart at 0; the expert pool deliberately persists -
@@ -281,14 +293,46 @@ class Step37Engine:
 
     # ---- prefill -----------------------------------------------------------
 
+    def _pool_pipeline(self) -> dict:
+        """The upload pipeline's buffers, built once per engine: two pinned host staging
+        tensors and two device ping-pong pools, one upload stream and the event pairs
+        that keep each side off the other's buffers (job j reads into pinned j%2 and
+        copies into device j%2 while the main stream computes layer j-1)."""
+        if self._pipe is None:
+            pin = [torch.empty(STEP37.num_experts, RECORD_WORDS, dtype=torch.int32,
+                               pin_memory=True) for _ in range(2)]
+            dev = [torch.empty_like(pin[0], device=self.device) for _ in range(2)]
+            self._pipe = {"pin": pin, "dev": dev, "stream": torch.cuda.Stream(),
+                          "ready": [torch.cuda.Event(), torch.cuda.Event()],
+                          "free": [torch.cuda.Event(), torch.cuda.Event()]}
+        return self._pipe
+
+    def _pool_job(self, j: int, pool_layer: int) -> float:
+        """Worker-side half of the upload pipeline for MoE layer number j: wait until the
+        main stream is done with this buffer (layer j-2's compute), readinto the pinned
+        staging, enqueue the async pinned->device copy on the upload stream, record
+        ready; return the host read seconds (the copy's duration is the event pair's,
+        hidden behind compute)."""
+        pp = self._pipe
+        buf = j % 2
+        if j >= 2:
+            pp["free"][buf].synchronize()
+        t0 = time.perf_counter()
+        self.source.layer_pool_host_into(pool_layer, pp["pin"][buf])
+        read_s = time.perf_counter() - t0
+        with torch.cuda.stream(pp["stream"]):
+            pp["dev"][buf].copy_(pp["pin"][buf], non_blocking=True)
+        pp["ready"][buf].record(pp["stream"])
+        return read_s
+
     def prefill(self, ids, chunk: int = 256, profile: dict | None = None) -> torch.Tensor:
         """Run the prompt (positions 0..T-1) through the 45 layers with the linear-cache
         path, hand the sliding caches off to the rings, return the last position's logits
         [V] fp32. Layer-major with the whole hidden stream resident (bf16 [T, H], ~67 MB
         at 8K) so each MoE layer streams its expert pool from experts.bin exactly once.
         When `profile` is a dict, per-phase wall-clock seconds are accumulated into it
-        (embed, pool_stream, proj, attn, moe, dense, handoff, empty_cache, lm_head) —
-        timing only, never a numeric change."""
+        (embed, pool_wait, pool_read, pool_upload, proj, attn, moe, dense, handoff,
+        empty_cache, lm_head) — timing only, never a numeric change."""
         if chunk < 1:
             raise ValueError("chunk must be >= 1")
         if self.pos != 0:
@@ -307,14 +351,34 @@ class Step37Engine:
         z = dict(dtype=torch.bfloat16, device=self.device)
         lin_k = {l: torch.empty(t_total, HKV, D, **z) for l in STEP37.sliding_layers}
         lin_v = {l: torch.empty(t_total, HKV, D, **z) for l in STEP37.sliding_layers}
-        # prefetch pipeline: the NEXT MoE layer's record bytes stream from disk on a
-        # worker thread while the current layers compute; only the single upload stays
-        # on the main path (the disk term hides behind compute instead of adding to it)
+        # upload pipeline: the NEXT MoE layer's record bytes stream from disk into pinned
+        # staging and copy to the ping-pong device pool on a side stream, all on a worker
+        # thread, while the current layers compute - both the disk read AND the upload
+        # hide behind compute instead of adding to it (the synchronous fallback keeps the
+        # old shape: host read on the thread, one exposed .to on the main path)
         moe_seq = [l for l in range(STEP37.num_layers) if l in STEP37.moe_layers]
-        pipe = ThreadPoolExecutor(max_workers=1)
+        pp = None
+        pipe = None
         pending = None
+        j = 0
+        if moe_seq and self.pipelined_upload and self.device != "cpu" \
+                and torch.cuda.is_available() \
+                and hasattr(self.source, "layer_pool_host_into"):
+            try:
+                pp = self._pool_pipeline()
+            except (RuntimeError, OSError) as e:
+                # a pinned allocation can fail on hosts with locked-memory limits; the
+                # synchronous shape is the verified fallback, not a dead run
+                print(f"pinned upload pipeline unavailable ({e}); synchronous fallback",
+                      flush=True)
+                pp = None
         if moe_seq:
-            pending = pipe.submit(self.source.layer_pool_host, self._pool_idx[moe_seq[0]])
+            pipe = ThreadPoolExecutor(max_workers=1)
+            if pp is not None:
+                pending = pipe.submit(self._pool_job, 0, self._pool_idx[moe_seq[0]])
+            else:
+                pending = pipe.submit(self.source.layer_pool_host,
+                                      self._pool_idx[moe_seq[0]])
         try:
             for l in range(STEP37.num_layers):
                 kind = "full" if l in STEP37.full_layers else "sliding"
@@ -326,21 +390,39 @@ class Step37Engine:
                     # the prefill layout: linear full history (a chunk cannot write the ring)
                     kc, vc = lin_k[l], lin_v[l]
                 pool = None
+                moe_buf = None
                 if l in STEP37.moe_layers:
                     t1 = time.perf_counter()
-                    host = pending.result() if pending is not None else \
-                        self.source.layer_pool_host(self._pool_idx[l])
-                    if profile is not None:
-                        profile["pool_wait"] = profile.get("pool_wait", 0.0) \
-                            + time.perf_counter() - t1
-                    pool = host.to(self.device)
-                    del host
-                    if profile is not None:
-                        profile["pool_upload"] = profile.get("pool_upload", 0.0) \
-                            + time.perf_counter() - t1
-                    nxt = next((m for m in moe_seq if m > l), None)
-                    pending = pipe.submit(self.source.layer_pool_host,
-                                          self._pool_idx[nxt]) if nxt is not None else None
+                    if pp is not None:
+                        read_s = pending.result()   # the job recorded `ready` before
+                        pp["ready"][j % 2].synchronize()
+                        if profile is not None:
+                            profile["pool_wait"] = profile.get("pool_wait", 0.0) \
+                                + time.perf_counter() - t1
+                            profile["pool_read"] = profile.get("pool_read", 0.0) + read_s
+                        moe_buf = j % 2
+                        pool = pp["dev"][moe_buf]
+                        nxt = next((m for m in moe_seq if m > l), None)
+                        if nxt is not None:
+                            j += 1
+                            pending = pipe.submit(self._pool_job, j, self._pool_idx[nxt])
+                        else:
+                            pending = None
+                    else:
+                        host = pending.result() if pending is not None else \
+                            self.source.layer_pool_host(self._pool_idx[l])
+                        if profile is not None:
+                            profile["pool_wait"] = profile.get("pool_wait", 0.0) \
+                                + time.perf_counter() - t1
+                        pool = host.to(self.device)
+                        del host
+                        if profile is not None:
+                            profile["pool_upload"] = profile.get("pool_upload", 0.0) \
+                                + time.perf_counter() - t1
+                        nxt = next((m for m in moe_seq if m > l), None)
+                        pending = pipe.submit(self.source.layer_pool_host,
+                                              self._pool_idx[nxt]) if nxt is not None \
+                            else None
                 for c0 in range(0, t_total, chunk):
                     t = min(chunk, t_total - c0)
                     h[c0:c0 + t] = self._prefill_chunk(h[c0:c0 + t], w["layers"][l], kc, vc,
@@ -348,8 +430,11 @@ class Step37Engine:
                                                        self._limit_e[l], self._limit_s[l],
                                                        profile)
                 del pool
+                if moe_buf is not None:
+                    pp["free"][moe_buf].record()
         finally:
-            pipe.shutdown(wait=False)
+            if pipe is not None:
+                pipe.shutdown(wait=False)
         # handoff: each sliding ring receives the last min(512, T) rows (row p % 512); the
         # rows older than the window are simply dropped, decode never looks at them
         t3 = time.perf_counter()
