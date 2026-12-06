@@ -70,6 +70,17 @@ def model_floats(spec, seed=0) -> dict:
     draws 1 + N(0, 0.05) instead (it multiplies by `w` as stored, no fold). Draw order follows
     `resident_layout`, then the experts in record order, then the table, so the seeded stream is
     reproducible across processes.
+
+    Every expert's gate, up and down draws are multiplied by a uniform gain of 2 before the
+    bf16 rounding. Without it the four experts are interchangeable and swapping two barely
+    moves the MoE contribution, which left the parity harness's swap control non-separable on
+    the DR1 real run (c ~ 0.0526 against the 2L ~ 0.0552 limit, s ~ 0.0088). Two earlier
+    recalibrations failed for measured reasons: per-expert gains of 1 + 0.25 e separated the
+    first layers but tripled the attention layer's bf16-vs-fp32 spread (uneven expert scales
+    distorted its internal activations), and antipodal experts left c unchanged because the
+    swap signal saturates at the MoE's share of the residual stream. A uniform gain raises
+    that share, and with it the control signal c, while the relative rounding noise s stays
+    put.
     """
     rng = np.random.default_rng(seed)
     h = spec.hidden_size
@@ -105,11 +116,14 @@ def model_floats(spec, seed=0) -> dict:
             floats[name][:4] = _FIXED_NORM_VALUES
     for layer in range(spec.num_layers):
         for e in range(spec.num_experts):
+            # Uniform expert gain (see the docstring): raises the MoE share of the stream,
+            # and with it the swap signal, without distorting any layer's internal scales.
+            gain = 2.0
             parts = {}
             for proj, (rows, k) in qwen4_artifact.record_shapes(QWEN4).items():
                 scale = np.sqrt(h) if proj in ("gate", "up") else np.sqrt(spec.moe_intermediate)
                 parts[proj] = bf16_to_f32(
-                    bf16_bits(rng.standard_normal((rows, k)) / scale)).astype(np.float32)
+                    bf16_bits(gain * rng.standard_normal((rows, k)) / scale)).astype(np.float32)
             floats[("expert", layer, e)] = parts
     floats["table"] = bf16_to_f32(
         bf16_bits(rng.standard_normal((spec.ngram_rows, spec.ngram_row_values)))).astype(np.float32)
