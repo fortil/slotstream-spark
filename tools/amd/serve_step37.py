@@ -31,6 +31,8 @@ from slotstream_spark.runtime.step37_engine import (
     DM12_FLOOR_MIB, RECORD_BYTES, Step37Engine, preflight_decide, preflight_need_mib)
 
 MIB = 2 ** 20
+NEIGHBOR_BASELINE_GTT_MIB = 35_462   # the resident service's resting GTT footprint
+NEIGHBOR_SLACK_MIB = 4_538           # allow the idle jitter; above this it is serving
 
 
 def _free_mem_mib() -> int:
@@ -41,25 +43,45 @@ def _free_mem_mib() -> int:
     raise SystemExit("cannot read MemAvailable - refusing to run blind")
 
 
+def _gtt_used_mib() -> int:
+    total = 0
+    for card in Path("/sys/class/drm").glob("card*/device/mem_info_gtt_used"):
+        try:
+            total += int(card.read_text()) // (2 ** 20)   # the counters are in BYTES
+        except OSError:
+            pass
+    return total
+
+
 def _preflight(mode: str, pos_max: int, pool_records: int, prompt_tokens: int,
-               chunk: int) -> dict:
-    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk)
+               chunk: int, pipelined: bool) -> dict:
+    parts = preflight_need_mib(pos_max, pool_records, prompt_tokens, chunk=chunk,
+                               pipelined_upload=pipelined)
     free = _free_mem_mib()
-    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB)
-    line = (f"preflight[{mode}]: need {parts['need_mib']} MiB (residents "
+    gtt = _gtt_used_mib()
+    # two guards: the byte budget against free memory, and the neighbor's LIVE footprint
+    # - its KV pool grows from a ~34.7 GiB resting baseline to ~99 GiB under serving
+    # load, and a run started during a burst gets OOM-killed mid-flight no matter what
+    # the start-time free memory said
+    ok = preflight_decide(parts["need_mib"], free, DM12_FLOOR_MIB) and \
+        gtt <= NEIGHBOR_BASELINE_GTT_MIB + NEIGHBOR_SLACK_MIB
+    path = "pipelined" if pipelined else "sync"
+    line = (f"preflight[{mode}/{path}]: need {parts['need_mib']} MiB (residents "
             f"{parts['residents_mib']} + pool {pool_records} x {RECORD_BYTES // MIB} MiB "
             f"+ full caches {parts['full_caches_mib']} + prompt {parts['prompt_mib']} + "
             f"transient layer pool/staging {parts['transient_mib']} + chunk workspaces "
             f"{parts['workspace_mib']} + rings {parts['ring_mib']} + slack 512, exact "
-            f"bytes ceil-rounded) vs free {free} MiB - {DM12_FLOOR_MIB} floor -> "
-            f"{'OK' if ok else 'REFUSED'}")
+            f"bytes ceil-rounded) vs free {free} MiB - {DM12_FLOOR_MIB} floor, GTT "
+            f"{gtt} MiB vs neighbor baseline {NEIGHBOR_BASELINE_GTT_MIB} + "
+            f"{NEIGHBOR_SLACK_MIB} slack -> {'OK' if ok else 'REFUSED'}")
     print(line, flush=True)
     if not ok:
         raise SystemExit("UMA preflight failed: lower --pool-records / --pos-max / "
-                         "--prompt-tokens / --chunk or free the host (DM12 keeps a "
-                         "12 GiB OS floor)")
+                         "--prompt-tokens / --chunk, free the host, or WAIT - a GTT "
+                         "above the neighbor baseline means it is serving and will "
+                         "grow further (DM12 keeps a 12 GiB OS floor)")
     return {"need_mib": parts["need_mib"], "free_mib": free, "floor_mib": DM12_FLOOR_MIB,
-            "parts": parts}
+            "gtt_mib": gtt, "parts": parts}
 
 
 def _prompt_ids(args, n: int) -> torch.Tensor:
@@ -86,10 +108,15 @@ def run(args):
     pool_records = args.pool_records
     if pool_records is None:
         pool_records = {"ttft": 336, "smoke": 1024, "decode": 4300}[args.mode]
-    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens, args.chunk)
+    # the pipelined upload needs two pinned host staging buffers + two device ping-pong
+    # pools (+7,020 MiB transient); decode mode keeps the measured synchronous shape so
+    # the pool budget that closed the decode gate stays exactly what was measured
+    pipelined = args.mode != "decode" and not args.sync_upload
+    pre = _preflight(args.mode, pos_max, pool_records, args.prompt_tokens, args.chunk,
+                     pipelined)
     t0 = time.perf_counter()
     engine = Step37Engine.from_artifact(str(args.artifact), pool_records=pool_records,
-                                        pos_max=pos_max)
+                                        pos_max=pos_max, pipelined_upload=pipelined)
     print(f"residents + pool ready in {time.perf_counter() - t0:.0f}s "
           f"(pool {pool_records} records, pos_max {pos_max})", flush=True)
     full = _prompt_ids(args, args.prompt_tokens + 1)
@@ -98,9 +125,27 @@ def run(args):
     summary = {"mode": args.mode, "artifact": str(args.artifact),
                "prompt_tokens": args.prompt_tokens, "max_new": args.max_new,
                "chunk": args.chunk, "pool_records": pool_records, "pos_max": pos_max,
-               "preflight": pre}
+               "pipelined_upload": pipelined, "preflight": pre}
 
     if args.mode == "ttft":
+        if args.sweep:
+            chunks = [int(c) for c in args.sweep.split(",") if c.strip()]
+            sweeps = []
+            for c in chunks:
+                engine.reset()
+                prof = {}
+                t1 = time.perf_counter()
+                logits = engine.prefill(ids, chunk=c, profile=prof)
+                ttft = time.perf_counter() - t1
+                sweeps.append({"chunk": c, "ttft_s": round(ttft, 2),
+                               "phases_s": {k: round(v, 2) for k, v in sorted(prof.items())},
+                               "first_token": int(logits.argmax())})
+                print(json.dumps(sweeps[-1]), flush=True)
+            summary["sweep"] = sweeps
+            print(json.dumps(summary, indent=2), flush=True)
+            print("sweep done (each entry re-prefills the same prompt; the first entry "
+                  "is the cold one)", flush=True)
+            return summary
         t1 = time.perf_counter()
         logits = engine.prefill(ids, chunk=args.chunk)
         ttft = time.perf_counter() - t1
@@ -113,17 +158,42 @@ def run(args):
         return summary
 
     if args.mode == "decode":
-        tokens, info = engine.generate(ids, args.max_new, chunk=args.chunk)
-        summary.update(info)
-        tps = info["tokens_per_s"]
-        summary["gate_2tps"] = bool(tps is not None and tps >= 2.0)
-        print(json.dumps(summary, indent=2), flush=True)
-        median_ms = (info["median_step_s"] * 1000) if info["median_step_s"] is not None else 0.0
-        print(f"decode steady state: median {median_ms:.0f} ms/step, "
-              f"{(tps if tps is not None else 0.0):.2f} tok/s E2E, pool hit rate "
-              f"{info['pool']['hit_rate']:.3f} ({info['pool']['misses']} misses, "
-              f"{info['pool']['bytes_read'] / 2 ** 30:.2f} GiB read), gate >= 2 tok/s: "
-              f"{summary['gate_2tps']}", flush=True)
+        # the vara protocol (familias-vara-e2e): >= 5 warm-pool runs of the same prompt,
+        # per-run (N-1)/sum over the measured window, the MEDIAN ACROSS RUNS is the gate
+        # figure; run 1 carries the cold-pool miss storm and is reported separately
+        runs = []
+        for r in range(args.runs):
+            engine.reset()
+            tokens, info = engine.generate(ids, args.max_new, chunk=args.chunk)
+            steps = info["steps_s"]
+            warmup = args.max_new // 5
+            measured = steps[warmup - 1:]   # aligned with the pool counters (205 steps at
+            # max_new 256: measure from i = warmup, whose index is i-1)
+            warm_tps = len(measured) / sum(measured) if measured else 0.0
+            all_tps = len(steps) / sum(steps) if steps else 0.0
+            p90 = sorted(measured)[int(len(measured) * 0.9)] if measured else 0.0
+            runs.append({"run": r + 1, "e2e_tps_warm_window": round(warm_tps, 3),
+                         "e2e_tps_all_steps": round(all_tps, 3),
+                         "median_step_ms": round((info["median_step_s"] or 0) * 1000),
+                         "p90_step_ms": round(p90 * 1000),
+                         "pool_hit_rate": round(info["pool"]["hit_rate"], 4),
+                         "pool_misses": info["pool"]["misses"],
+                         "pool_bytes_read": info["pool"]["bytes_read"]})
+            print(json.dumps(runs[-1]), flush=True)
+        warm_list = [r["e2e_tps_warm_window"] for r in runs]
+        median_tps = sorted(warm_list)[len(warm_list) // 2]
+        summary["runs"] = runs
+        summary["runs_n"] = args.runs
+        summary["median_e2e_tps_warm"] = median_tps
+        # the BINDING gate figure: median across runs of warm-pool E2E throughput
+        summary["gate_2tps"] = bool(median_tps >= 2.0)
+        print(json.dumps({k: v for k, v in summary.items() if k != "runs"}, indent=2),
+              flush=True)
+        print(f"decode protocol ({args.runs} runs, warm pool): median E2E "
+              f"{median_tps:.2f} tok/s -> gate >= 2.0: {summary['gate_2tps']}; "
+              f"per-run warm figures: "
+              f"{', '.join(f'{t:.2f}' for t in warm_list)}; run 1 all-steps mean "
+              f"{runs[0]['e2e_tps_all_steps']:.2f} (first-request figure)", flush=True)
         return summary
 
     # smoke: greedy free run + the teacher-forced NLL of the last prefill position
@@ -157,12 +227,23 @@ def main():
     ap.add_argument("--max-new", type=int, default=None,
                     help="smoke 32, ttft 1 (unused), decode 256")
     ap.add_argument("--chunk", type=int, default=256)
+    ap.add_argument("--sweep", default=None,
+                    help="ttft mode: comma-separated chunk sizes to re-prefill the same "
+                         "prompt with, printing the per-phase profile of each "
+                         "(e.g. 256,512,1024,2048)")
+    ap.add_argument("--runs", type=int, default=5,
+                    help="decode mode: warm-pool protocol runs; the gate figure is the "
+                         "median across runs of warm-window E2E throughput")
     ap.add_argument("--pool-records", type=int, default=None,
                     help="CLOCK pool slots; defaults per mode: 336 for ttft (prefill "
                          "streams its own pools), 1024 for smoke, 4300 for decode "
                          "(51.18 GiB, the conservative side of the 55 GiB DM12 budget)")
     ap.add_argument("--out", type=Path, default=None,
                     help="optional JSON copy (a /cache path; stdout is always printed)")
+    ap.add_argument("--sync-upload", action="store_true",
+                    help="force the synchronous pool upload path (default: the pipelined "
+                         "pinned upload for smoke/ttft, synchronous for decode, whose "
+                         "measured gate configuration must not change)")
     args = ap.parse_args()
     defaults = {"smoke": (256, 32), "ttft": (8192, 1), "decode": (512, 256)}
     if args.prompt_tokens is None:

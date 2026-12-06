@@ -77,9 +77,52 @@ class MixBLoader:
         `chunk` records at a time, so the host buffer never exceeds
         chunk * record_bytes (the serving prefill uses this - on a UMA host the staging
         buffer and the device copy share the same MemAvailable)."""
-        return self._pool_layer_impl(pool_layer, device, chunk=chunk)
+        host = self.pool_layer_host(pool_layer, chunk=chunk)
+        return host.to(device)
 
-    def _pool_layer_impl(self, pool_layer: int, device, chunk: int | None) -> torch.Tensor:
+    def pool_layer_host(self, pool_layer: int, chunk: int = 32) -> torch.Tensor:
+        """int32 [experts, record_words] HOST tensor read in bounded chunks - the
+        prefetch-thread path: the disk read happens off the compute path and the caller
+        uploads with a single .to(device) when the layer is reached."""
+        self._check_pool_layer(pool_layer)
+        rec_bytes = STEP37.expert_record.bytes_total
+        step = max(1, min(int(chunk), self.num_experts))
+        out = torch.empty(self.num_experts, rec_bytes // 4, dtype=torch.int32)
+        for c0 in range(0, self.num_experts, step):
+            n = min(step, self.num_experts - c0)
+            data = np.fromfile(self._experts_path(), dtype=np.uint8, count=n * rec_bytes,
+                               offset=(pool_layer * self.num_experts + c0) * rec_bytes)
+            if data.size != n * rec_bytes:
+                raise IOError(f"short read of pool layer {pool_layer} records {c0}..{c0 + n}")
+            out[c0:c0 + n] = torch.from_numpy(data.view(np.int32)).reshape(
+                n, rec_bytes // 4)
+            del data
+        return out
+
+    def pool_layer_host_into(self, pool_layer: int, out: torch.Tensor) -> torch.Tensor:
+        """Chunked readinto of one pool layer into a PREALLOCATED contiguous host buffer -
+        the pinned staging of the serving prefill's upload pipeline: no per-call
+        allocation and the record bytes land directly in the pinned pages the async
+        device copy reads, instead of a fresh pageable tensor per layer."""
+        self._check_pool_layer(pool_layer)
+        rec_bytes = STEP37.expert_record.bytes_total
+        words = rec_bytes // 4
+        if out.dtype != torch.int32 or tuple(out.shape) != (self.num_experts, words) \
+                or not out.is_contiguous():
+            raise ValueError(f"out must be contiguous int32 [{self.num_experts}, {words}]")
+        step = max(1, min(32, self.num_experts))
+        flat = out.numpy().reshape(-1)
+        with open(self._experts_path(), "rb") as f:
+            for c0 in range(0, self.num_experts, step):
+                n = min(step, self.num_experts - c0)
+                f.seek((pool_layer * self.num_experts + c0) * rec_bytes)
+                got = f.readinto(flat[c0 * words:(c0 + n) * words])
+                if got != n * rec_bytes:
+                    raise IOError(f"short read of pool layer {pool_layer} "
+                                  f"records {c0}..{c0 + n}")
+        return out
+
+    def _check_pool_layer(self, pool_layer: int):
         if not 0 <= pool_layer < self.num_pool_layers:
             raise ValueError(f"pool layer {pool_layer} out of range 0..{self.num_pool_layers - 1}")
         rec_bytes = STEP37.expert_record.bytes_total
@@ -87,6 +130,11 @@ class MixBLoader:
         size = os.path.getsize(self._experts_path())
         if size != layer_bytes * self.num_pool_layers:
             raise ValueError(f"experts.bin is {size} B, expected {layer_bytes * self.num_pool_layers}")
+
+    def _pool_layer_impl(self, pool_layer: int, device, chunk: int | None) -> torch.Tensor:
+        self._check_pool_layer(pool_layer)
+        rec_bytes = STEP37.expert_record.bytes_total
+        layer_bytes = rec_bytes * self.num_experts
         if chunk is None:
             data = np.fromfile(self._experts_path(), dtype=np.uint8,
                                count=layer_bytes, offset=pool_layer * layer_bytes)

@@ -2,7 +2,7 @@
  "device": "gfx1151 (AMD Radeon iGPU, Strix Halo UMA, HIP runtime)",
  "source": "SK-A2 wave64 sweep over unmodified repo kernels (record db/records/measurements/f0-sk-a2.md, 2026-12-02/03); cold HIP bandwidth with HIPGraph replay",
  "smem_limit": 65536,
- "notes": "Selection is per device: tuning.py consults this table only on gfx1151, and an unlisted shape falls to the formula, never to a NVIDIA entry. The MoE entry covers gate/up (bn, bk); the down projection keeps the default br/bkd until a dedicated sweep (H3).",
+ "notes": "Selection is per device: tuning.py consults this table only on gfx1151, and an unlisted shape falls to the formula, never to a NVIDIA entry. The MoE entry covers gate/up (bn, bk); the down projection keeps the default br/bkd until a dedicated sweep (H3). The moe6_prefill and attn_prefill entries are the 2026-12-05 STEP37 serving sweeps (tools/amd/tune_moe6.py): every warps/stages combination was bit-stable against the default (n_diff 0 on the fused MoE6 output), so the pick is pure launch geometry, and stages 1 wins both kernels - the two-tile pipeline costs more in latency than it hides at these tile sizes.",
  "shapes": {
   "2560x2560x4x64": {
    "config": {
@@ -77,6 +77,24 @@
   "gbs_cold_graph": 176.2,
   "fraction_of_device_peak": 0.721,
   "source_note": "gate+up top-8 over a zero-copy 128-slot pool, cfg bn=8 bk=1024 w=4 s=1 (num_stages=1 is the kernel default); br/bkd are the untuned defaults"
+ },
+ "moe6_prefill": {
+  "config": {
+   "num_warps": 8,
+   "num_stages": 1
+  },
+  "s_at_tokens_2048": 0.0765,
+  "default_s": 0.2867,
+  "source_note": "STEP37 serving sweep 2026-12-05 (tools/amd/tune_moe6.py, tokens 2048 top-8 over a synthetic 288-slot pool with the real record geometry): 3.75x over the (4,2) default, every combination bit-stable (n_diff 0, NaN-aware equality)"
+ },
+ "attn_prefill": {
+  "config": {
+   "num_warps": 4,
+   "num_stages": 1
+  },
+  "s_full_2048": 0.0562,
+  "s_sliding_2048": 0.0107,
+  "source_note": "same sweep: one entry serves both layer kinds - (4,1) is the full-attention best (64 heads, 0.0562 vs 0.0691 default) and near-best sliding (0.0107 vs 0.0085 best at (8,1)); the weighted mix over an 8K prefill at chunk 2048 favors (4,1) 4.11 vs 4.25 s; all combinations bitwise equal"
  },
  "gemm": {}
 }
