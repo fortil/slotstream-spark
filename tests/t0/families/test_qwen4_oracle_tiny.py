@@ -157,14 +157,16 @@ def test_norm_modules_match_the_reference(oracle_stack, art):
     module = modeling.Qwen4MoeTextRMSNorm(16, eps=eps)
     with torch.no_grad():
         module.weight.copy_(torch.from_numpy(raw.astype(np.float32)))
-    got = module(torch.from_numpy(x)).numpy()
+    with torch.no_grad():
+        got = module(torch.from_numpy(x)).numpy()
     want = ops.rms_norm(x.astype(np.float64), ops.fold_norm(_bits(raw)), eps)
     assert _rel(got, want.astype(np.float32)) <= 1e-5
 
     module = modeling.Qwen4MoeTextRMSNorm(16, group_size=4, eps=eps)
     with torch.no_grad():
         module.weight.copy_(torch.from_numpy(raw.astype(np.float32)))
-    got = module(torch.from_numpy(x)).numpy()
+    with torch.no_grad():
+        got = module(torch.from_numpy(x)).numpy()
     want = ops.rms_norm(x.astype(np.float64), ops.fold_norm(_bits(raw)), eps, group=4)
     assert _rel(got, want.astype(np.float32)) <= 1e-5
 
@@ -174,7 +176,8 @@ def test_norm_modules_match_the_reference(oracle_stack, art):
         gated.weight.copy_(torch.from_numpy(raw8.astype(np.float32)))
     x8 = rng.standard_normal((2, 8)).astype(np.float32)
     gate = rng.standard_normal((2, 8)).astype(np.float32)
-    got = gated(torch.from_numpy(x8), torch.from_numpy(gate)).numpy()
+    with torch.no_grad():
+        got = gated(torch.from_numpy(x8), torch.from_numpy(gate)).numpy()
     # the gated norm multiplies the RAW weight, no +1 (modeling:117)
     want = ops.rms_norm_gated(x8.astype(np.float64), raw8, gate.astype(np.float64), eps)
     assert _rel(got, want.astype(np.float32)) <= 1e-5
@@ -259,7 +262,7 @@ def test_official_selection_and_ngram_ids(oracle_stack, art):
 
         module = modeling.Qwen4MoeTextNGramEmbedding(config, spec.ple_embed_dim,
                                                      spec.ple_layer, ple_layer_index=0)
-        state = {name: torch.from_numpy(np.ascontiguousarray(array))
+        state = {name.split("ple_embedding.")[-1]: torch.from_numpy(np.ascontiguousarray(array))
                  for name, array in iter_oracle_state(weights, table=True)
                  if f"layers.{spec.ple_layer}.ple.ple_embedding" in name}
         module.load_state_dict(state, strict=True)
