@@ -184,7 +184,12 @@ def _dump(args, spec, chunk_bytes) -> int:
         dtype = torch.bfloat16 if args.dtype == "bfloat16" else torch.float32
         config = Qwen4MoeTextConfig(**hf_text_config(spec))
         config._attn_implementation = "eager"
-        with torch.device("meta"):
+        # the meta parameters must already carry the requested float dtype: to_empty
+        # materializes at the params' own dtype, and an fp32 meta model would spike to
+        # 130.5 GiB on a 65.26 GiB bf16 model before the later cast could halve it
+        # (found by the first real dump: the container died with SIGKILL at the build)
+        build_dtype = torch.bfloat16 if args.dtype == "bfloat16" else torch.float32
+        with torch.device("meta"), torch.set_default_dtype(build_dtype):
             model = Qwen4MoeForCausalLM(config)
         if args.table == "rows":
             gather = RowGather(weights, dtype)
@@ -192,7 +197,7 @@ def _dump(args, spec, chunk_bytes) -> int:
             # three persistent hasher buffers and its forward takes ids plus cache
             model.model.layers[spec.ple_layer].ple.ple_embedding.ngram_embedding = gather
         model.to_empty(device="cpu")
-        model.to(dtype)   # copy_ casts the state into the requested dtype below
+        model.to(dtype)   # a no-op after the typed build; copy_ casts the state below
         # to_empty materializes non-persistent buffers as uninitialized memory: rebuild
         # inv_freq/original_inv_freq of every rotary module exactly as its class __init__
         # does (modeling:1054-1055 and :1721-1722), so RoPE does not run on garbage.
