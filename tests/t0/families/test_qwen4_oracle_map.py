@@ -15,7 +15,8 @@ import pytest
 from slotstream_spark.model.families import qwen4_artifact
 from slotstream_spark.model.families.qwen4 import QWEN4
 from slotstream_spark.model.families.qwen4_oracle_map import (
-    hf_text_config, iter_oracle_state, oracle_name, oracle_param_shapes, table_oracle_name)
+    hf_text_config, iter_oracle_state, iter_oracle_state_pieces, oracle_name,
+    oracle_param_shapes, table_oracle_name)
 from slotstream_spark.model.families.qwen4_ref_weights import Qwen4RefWeights
 from synth_qwen4 import bf16_to_f32
 from synth_qwen4_model import MODEL_CHUNK_BYTES, model_artifact, tiny_model_spec
@@ -220,3 +221,28 @@ def test_oracle_map_module_imports_with_torch_blocked_and_passes_the_guard():
     for token in ("fromfile", "pread", "os.open", "<<", ">>", "piece(", "struct", "1e-5",
                   "ref_cpu.rms_norm", "import torch", "step37_engine"):
         assert token not in text, token
+
+
+def test_iter_oracle_state_pieces_match_the_aggregate(art):
+    """The per-expert pieces generator yields the same names in the same order as the
+    aggregate, with expert pieces sliced one expert at a time and everything else whole."""
+    spec = art["spec"]
+    weights = _open_weights(art)
+    try:
+        agg = dict(iter_oracle_state(weights))
+        pieces = list(iter_oracle_state_pieces(weights))
+        assert [name for name, _, _ in pieces] == [n for n, _ in iter_oracle_state(weights)]
+        experts = qwen4_artifact.expert_source_names(spec, 1)
+        gu_name, dn_name = oracle_name(experts[0]), oracle_name(experts[1])
+        gu = [a for n, e, a in pieces if n == gu_name]
+        dn = [a for n, e, a in pieces if n == dn_name]
+        assert [e for n, e, _ in pieces if n == gu_name] == list(range(spec.num_experts))
+        assert np.stack(gu).shape == agg[gu_name].shape
+        assert np.stack(dn).shape == agg[dn_name].shape
+        swap = list(iter_oracle_state_pieces(weights, swap=(1, 0, 1)))
+        gu_swap = [a for n, e, a in swap if n == gu_name]
+        assert not np.array_equal(gu_swap[0], gu[0])
+        assert np.array_equal(gu_swap[0], gu[1]) and np.array_equal(gu_swap[1], gu[0])
+        assert all(a is not None for _, e, a in pieces if e is None)
+    finally:
+        weights.close()

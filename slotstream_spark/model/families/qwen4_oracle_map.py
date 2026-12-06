@@ -108,25 +108,18 @@ def oracle_param_shapes(spec) -> dict:
     return shapes
 
 
-def _expert_tensors(weights, spec, layer, dtype, swap) -> tuple:
-    """(gate_up [E, 2I, H], down [E, H, I]) of one layer, each expert cast to `dtype` BEFORE
-    the stack; `swap = (layer, a, b)` exchanges experts a and b of this layer."""
+def _expert_source(spec, layer, swap):
+    """(slot, source_expert) pairs of one layer: `swap = (layer, a, b)` exchanges a and b."""
     a, b = (swap[1], swap[2]) if swap else (None, None)
-    gate_up_rows, down_rows = [], []
     for e in range(spec.num_experts):
-        src = b if e == a else (a if e == b else e)
-        rec = weights.expert(layer, int(src))
-        gate_up_rows.append(
-            np.concatenate([rec["gate"], rec["up"]], axis=0).astype(dtype, copy=False))
-        down_rows.append(rec["down"].astype(dtype, copy=False))
-    return np.stack(gate_up_rows), np.stack(down_rows)
+        yield e, (b if e == a else (a if e == b else e))
 
-
-def iter_oracle_state(weights, *, dtype=np.float32, table: bool = True, swap=None):
-    """Yield (name, array) over `oracle_param_shapes(spec)` in order: affine residents from
-    `weights.affine`, raw ones from `weights.raw` (norms RAW, the official adds the 1), the
-    int64 hash buffers, the per-layer expert tensors with the optional swap, and the table
-    rows when `table`. `swap = (layer, a, b)`."""
+def iter_oracle_state_pieces(weights, *, dtype=np.float32, table: bool = True, swap=None):
+    """Yield (name, expert_index, array) in `iter_oracle_state` order, with the two expert
+    tensors of each layer arriving one expert at a time (expert_index 0..E-1, gate rows
+    before up rows inside `gate_up`): a consumer copies each [E, ...] slice as it arrives
+    instead of holding a whole fp32 stack per layer, which is the dump's memory peak at real
+    scale. Every other name arrives once with expert_index None. `swap = (layer, a, b)`."""
     spec = weights.spec
     layout = qwen4_artifact.resident_layout(spec)
     for cname, (kind, _) in layout.items():
@@ -136,15 +129,46 @@ def iter_oracle_state(weights, *, dtype=np.float32, table: bool = True, swap=Non
             arr = weights.raw(cname)
         else:
             arr = weights.hash_buffers()[cname.rsplit(".", 1)[-1]]
-            yield oracle_name(cname), arr
+            yield oracle_name(cname), None, arr
             continue
-        yield oracle_name(cname), np.ascontiguousarray(arr, dtype=dtype)
+        yield oracle_name(cname), None, np.ascontiguousarray(arr, dtype=dtype)
     for layer in range(spec.num_layers):
         gate_up, down = qwen4_artifact.expert_source_names(spec, layer)
-        tensors = _expert_tensors(weights, spec, layer, dtype,
-                                  swap if (swap and swap[0] == layer) else None)
-        yield oracle_name(gate_up), tensors[0]
-        yield oracle_name(down), tensors[1]
+        swap_l = swap if (swap and swap[0] == layer) else None
+        for e, src in _expert_source(spec, layer, swap_l):
+            rec = weights.expert(layer, int(src))
+            yield (oracle_name(gate_up), e,
+                   np.concatenate([rec["gate"], rec["up"]], axis=0).astype(dtype, copy=False))
+            yield oracle_name(down), e, rec["down"].astype(dtype, copy=False)
     if table:
         rows = weights.ngram_rows(range(spec.ngram_rows))
-        yield table_oracle_name(spec), np.ascontiguousarray(rows, dtype=dtype)
+        yield table_oracle_name(spec), None, np.ascontiguousarray(rows, dtype=dtype)
+
+def iter_oracle_state(weights, *, dtype=np.float32, table: bool = True, swap=None):
+    """Yield (name, array) over `oracle_param_shapes(spec)` in order: affine residents from
+    `weights.affine`, raw ones from `weights.raw` (norms RAW, the official adds the 1), the
+    int64 hash buffers, the per-layer expert tensors stacked per layer, and the table rows
+    when `table`. `swap = (layer, a, b)`. Aggregates `iter_oracle_state_pieces`."""
+    spec = weights.spec
+    layout = qwen4_artifact.resident_layout(spec)
+    pieces = iter_oracle_state_pieces(weights, dtype=dtype, table=table, swap=swap)
+    for cname, (kind, _) in layout.items():
+        name, _, arr = next(pieces)
+        yield name, arr
+    for layer in range(spec.num_layers):
+        gate_up, down = qwen4_artifact.expert_source_names(spec, layer)
+        gu_name, dn_name = oracle_name(gate_up), oracle_name(down)
+        gu_rows, dn_rows = [], []
+        for name, e, arr in pieces:
+            if name == gu_name:
+                gu_rows.append(arr)
+            elif name == dn_name:
+                dn_rows.append(arr)
+                if len(dn_rows) == spec.num_experts:
+                    break
+            else:
+                raise AssertionError(f"unexpected piece {name} inside layer {layer}")
+        yield gu_name, np.stack(gu_rows)
+        yield dn_name, np.stack(dn_rows)
+    for name, _, arr in pieces:
+        yield name, arr
