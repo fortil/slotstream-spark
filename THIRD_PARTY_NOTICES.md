@@ -56,6 +56,17 @@ license (Model as a Service) binds whoever hosts the model and gives third parti
 repository. Derived artifacts (`experts.bin` and the other packed files) carry the same copyright notice and are never
 committed.
 
+## Hugging Face transformers 5.26.0 (Qwen4MoE reference sources)
+Apache-2.0, tag v5.26.0. `transformers-v5.26.0-configuration_qwen4_moe.py` and `transformers-v5.26.0-modeling_qwen4_moe.py`
+are kept unchanged in `third_party/transformers-5.26.0-qwen4_moe/` as the numerical oracle of the Qwen4-35B-A3B family.
+The license is `third_party/transformers-5.26.0-qwen4_moe/LICENSE`, the notice `NOTICE`.
+
+## Qwen4-35B-A3B weights and metadata
+Apache-2.0. This repository has no weights. The model metadata (config, tokenizer sources and settings, chat template,
+shard index, tensor table, file hashes) is in `third_party/qwen4-35b-a3b-metadata/`, with the license in `LICENSE` there.
+The model code itself is the transformers release above. Derived artifacts (the packed expert and embedding files) are
+never committed.
+
 ## slotstream ports
 Files below are ports of slotstream sources (MIT, Copyright (c) 2026 Carlos Galarza, commit
 8bd579385152d547f96c9f6285181fe7885dfe29). Each carries `SPDX-License-Identifier: MIT` and a line naming its source.

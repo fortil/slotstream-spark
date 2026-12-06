@@ -1,0 +1,9 @@
+Qwen4MoE reference sources
+Source: Hugging Face transformers, tag v5.26.0 (commit 29794f6f32e02c53c7ef47e0435fe51e5dd569cb),
+https://github.com/huggingface/transformers/tree/v5.26.0/src/transformers/models/qwen4_moe
+Files: transformers-v5.26.0-configuration_qwen4_moe.py, transformers-v5.26.0-modeling_qwen4_moe.py
+Copyright 2026 The Qwen Team and The HuggingFace Inc. team. Licensed under the Apache License, Version 2.0
+(see LICENSE in this directory).
+
+The files are kept unchanged as the numerical oracle of the Qwen4-35B-A3B family. The checkpoint
+third_party/qwen4-35b-a3b-metadata/ declares transformers_version 5.26.0.dev0.
