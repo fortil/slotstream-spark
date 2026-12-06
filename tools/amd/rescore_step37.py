@@ -24,6 +24,11 @@ the repo):
   the module's create_causal_mask / create_sliding_window_causal_mask, plus
   Step3p7RMSNorm for the final norm (the spec's plus-one RMSNorm if the class cannot be
   built that way).
+- Before any weight is read, the whole checkpoint is accounted for: every key outside
+  layers 0..44 is consumed (embed, final norm, lm_head), excluded by the spec (vision,
+  MTP heads) or in a next-n layer; anything else stops the run. Each layer's
+  attention_type is checked against the spec (full every 4th layer, sliding 512
+  elsewhere) on the meta module, and config hidden/vocab/layer counts against STEP37.
 - Weights are read lazily with safe_open, ONE decoder layer resident at a time: the layer
   is built on the meta device, its state_dict keys map 1:1 to `<base>layers.<L>.<key>`,
   missing or unconsumed checkpoint keys stop the run (fail-closed; the rotary buffers are
@@ -42,7 +47,8 @@ Memory arithmetic (bf16 = 2 B). The preflight computes every term exactly from t
 safetensors headers, before torch is imported, and runs ONE fail-closed check of the peak
 phase against MemAvailable minus the 12 GiB DM12 floor, like every other tool:
 - layer phase = the layer's tensors + the host staging copy of its largest tensor (UMA:
-  the same memory) + the hidden store + one fp32 mask + the activation allowance.
+  the same memory) + the hidden store + the output of the sequence in flight (T_max x
+  4096 x 2 B) + one fp32 mask + the activation allowance.
   One MoE layer: routed experts 288 x 3 x 1280 x 4096 x 2 B = 9,059,696,640 B
   (8.44 GiB) + attention ~0.22 GB (sliding: q/o 2 x 96 x 128 x 4096, k/v 2 x 8 x 128 x
   4096, the head gate) + shared expert 3 x 1280 x 4096 x 2 B = 31.5 MB + router and
@@ -54,8 +60,8 @@ phase against MemAvailable minus the 12 GiB DM12 floor, like every other tool:
   sequence here is shorter than 2,048.
 - embed phase = embed_tokens (128,896 x 4096 x 2 B = 1,055,916,032 B) + its staging +
   the hidden store; head phase = lm_head (same size, the embedding when tied) + staging
-  + final norm + the hidden store + one logits chunk (--logits-chunk x 128,896 x 4 B,
-  twice for log_softmax).
+  + final norm + the hidden store + one logits chunk (--logits-chunk x 128,896 x 11 B:
+  the bf16 linear output, its fp32 copy, the fp32 log_softmax and the bool rank mask).
 - need = max(phases) + 512 MiB slack, ceil to MiB. With the defaults the layer phase
   binds at ~16 GiB: the ~11 GiB of one resident MoE layer plus the staging, activation
   and slack terms the preflight refuses to assume away. After every layer MemAvailable
@@ -70,6 +76,7 @@ coexistence window, one model process at a time:
   python tools/amd/rescore_step37.py --blocks /cache/<run>/blocks_engine.json \\
       --checkpoint /models/step-3.7-flash-bf16 --out /cache/<run>/rescore_bf16.json
 `--plan-only` prints the budget and the preflight decision without importing torch.
+Exit 3 (output saved) when the wiring tripwire fires: micro agreement under 0.5.
 """
 import argparse
 import bisect
@@ -93,7 +100,7 @@ sys.path.insert(0, str(_HERE))                     # toolcall_step37 (pure at im
 if str(_HERE.parents[1]) not in sys.path:
     sys.path.insert(1, str(_HERE.parents[1]))      # the repo root, for the STEP37 spec
 
-import toolcall_step37 as tc  # noqa: E402
+from toolcall_step37 import TOOL_END  # noqa: E402  (the only name taken from it)
 from slotstream_spark.model.families import STEP37  # noqa: E402  (pure python)
 
 MIB = 2 ** 20
@@ -108,6 +115,44 @@ DTYPE_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "F64": 8, "I8": 1, "U8": 1, "I16":
                "U16": 2, "I32": 4, "U32": 4, "I64": 8, "U64": 8, "BOOL": 1,
                "F8_E4M3": 1, "F8_E5M2": 1}
 WIRING_SUSPECT_BELOW = 0.5
+
+
+# --- the UMA preflight (pure; the serve_step37.py pattern) -------------------------------
+
+
+def read_mem_available_mib(path: str = "/proc/meminfo") -> int:
+    """MemAvailable in MiB; refuses to run blind when the line cannot be read."""
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.startswith("MemAvailable"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    raise SystemExit("cannot read MemAvailable - refusing to run blind")
+
+
+def preflight_decide(need_mib: int, free_mib: int, floor_mib: int = DM12_FLOOR_MIB) -> bool:
+    """True iff free memory minus the coexistence floor covers the budget (the same rule
+    as step37_engine.preflight_decide, which cannot be imported here: that module imports
+    torch at the top)."""
+    return free_mib - floor_mib >= need_mib
+
+
+def uma_preflight(mode: str, plan: dict, free_mib: int, floor_mib: int = DM12_FLOOR_MIB,
+                  refuse: bool = True) -> dict:
+    """ONE fail-closed check of the plan's peak phase against MemAvailable minus the DM12
+    floor. Raises on refusal unless `refuse` is False (--plan-only records the decision)."""
+    need = int(plan["need_mib"])
+    ok = preflight_decide(need, free_mib, floor_mib)
+    print(f"preflight[{mode}]: need {need} MiB (binding phase {plan['binding_phase']}, "
+          f"exact header bytes + slack {SLACK_MIB}, ceil-rounded) vs free {free_mib} MiB - "
+          f"{floor_mib} floor -> {'OK' if ok else 'REFUSED'}", flush=True)
+    if not ok and refuse:
+        raise SystemExit(f"UMA preflight failed: need {need} MiB, free {free_mib} MiB - "
+                         f"{floor_mib} MiB floor; lower --act-mib / --logits-chunk, score "
+                         "fewer prompts with --only, or free the host (nothing was loaded)")
+    return {"need_mib": need, "free_mib": free_mib, "floor_mib": floor_mib, "ok": ok}
 
 
 # --- blocks -> teacher-forced sequences (pure) ------------------------------------------
@@ -244,6 +289,58 @@ def lm_head_key(keys, base: str):
     return max(cands, key=lambda k: (len(os.path.commonprefix([k, base])), -len(k)))
 
 
+def check_text_keys(keys, base: str, head_key, allow_unused: bool = False) -> list:
+    """Fail-closed accounting of the whole checkpoint outside the per-layer mapping: every
+    key must be consumed (embed_tokens, the final norm, the lm_head, layers 0..44 - those
+    are checked 1:1 per layer), excluded by the spec (vision, MTP heads), or belong to a
+    next-n (MTP) layer 45 .. 45+nextn-1. Anything else is a tensor the official forward
+    might need and this tool would silently skip. Returns the unused keys when
+    --allow-unused-keys lets them through."""
+    consumed = {f"{base}embed_tokens.weight", f"{base}norm.weight"}
+    if head_key:
+        consumed.add(head_key)
+    mtp = range(N_LAYERS, N_LAYERS + int(STEP37.nextn_layers))
+    unused = []
+    for k in keys:
+        if k in consumed or _excluded(k):
+            continue
+        if k.startswith(f"{base}layers."):
+            idx = k[len(f"{base}layers."):].split(".", 1)[0]
+            if idx.isdigit() and (int(idx) < N_LAYERS or int(idx) in mtp):
+                continue
+        unused.append(k)
+    unused.sort()
+    if unused and not allow_unused:
+        raise SystemExit(f"{len(unused)} checkpoint keys outside the decoder layers that "
+                         f"nothing consumes, e.g. {unused[:6]}; check they are not weights "
+                         "the official forward needs, then pass --allow-unused-keys")
+    return unused
+
+
+def expected_attention_type(layer: int) -> str:
+    """The STEP37 spec's layout: full attention every 4th layer, sliding elsewhere."""
+    if layer in STEP37.full_layers:
+        return "full_attention"
+    if layer in STEP37.sliding_layers:
+        return "sliding_attention"
+    raise SystemExit(f"layer {layer} is in neither full_layers nor sliding_layers")
+
+
+def check_attention_layout(layer: int, attention_type, sliding_window) -> str:
+    """Fail-closed: the official layer's attention_type must match the spec, and a
+    sliding layer needs the config's window to be the spec's 512 (the sliding mask
+    builder reads it from the config; a missing or different window is a different
+    model)."""
+    want = expected_attention_type(layer)
+    if attention_type != want:
+        raise SystemExit(f"layer {layer}: the official module says {attention_type!r}, "
+                         f"the STEP37 spec {want!r}")
+    if want == "sliding_attention" and sliding_window != STEP37.sliding_window:
+        raise SystemExit(f"config sliding_window {sliding_window!r}, the STEP37 spec "
+                         f"{STEP37.sliding_window}")
+    return want
+
+
 def layer_tensors(table: dict, base: str, layer: int) -> dict:
     prefix = f"{base}layers.{layer}."
     return {k[len(prefix):]: v[1] for k, v in table.items() if k.startswith(prefix)}
@@ -256,6 +353,7 @@ def memory_plan(table: dict, base: str, seqs: list, *, act_mib: int = 4096,
     UP once."""
     lens = [len(s["input_ids"]) for s in seqs]
     hidden_b = sum(lens) * HIDDEN * 2
+    inflight_b = max(lens) * HIDDEN * 2      # the layer output of the sequence in flight
     mask_b = max(lens) ** 2 * 4
     act_b = act_mib * MIB
     embed_b = table[f"{base}embed_tokens.weight"][1]
@@ -272,14 +370,17 @@ def memory_plan(table: dict, base: str, seqs: list, *, act_mib: int = 4096,
     norm_key = f"{base}norm.weight"
     if norm_key not in table:
         raise SystemExit(f"no final norm `{norm_key}` in the checkpoint")
-    logits_b = logits_chunk * VOCAB * 4 * 2
+    # bf16 logits from the linear, their fp32 copy, the fp32 log_softmax and the bool
+    # rank comparison are alive together: 2 + 4 + 4 + 1 B per logit
+    logits_b = logits_chunk * VOCAB * (2 + 4 + 4 + 1)
     phases = {"embed": 2 * embed_b + hidden_b,
-              "layer": layer_b + hidden_b + mask_b + act_b,
+              "layer": layer_b + hidden_b + inflight_b + mask_b + act_b,
               "head": 2 * head_b + table[norm_key][1] + hidden_b + logits_b}
     binding = max(phases, key=phases.get)
     total_b = phases[binding] + SLACK_MIB * MIB
     return {"need_mib": -(-total_b // MIB),
             "layer_weights_and_staging_mib": layer_b // MIB, "hidden_store_mib": hidden_b // MIB,
+            "inflight_hidden_mib": inflight_b // MIB, "logits_chunk_mib": logits_b // MIB,
             "mask_mib": mask_b // MIB, "activations_mib": act_mib,
             "embed_phase_mib": phases["embed"] // MIB, "head_phase_mib": phases["head"] // MIB,
             "slack_mib": SLACK_MIB, "binding_phase": binding, "peak_layer": peak_layer,
@@ -320,8 +421,8 @@ def block_span(pieces: list):
     a = text.find("<tool_call>")
     if a < 0:
         return None
-    b = text.find(tc.TOOL_END, a)
-    end_char = b + len(tc.TOOL_END) if b >= 0 else len(text)
+    b = text.find(TOOL_END, a)
+    end_char = b + len(TOOL_END) if b >= 0 else len(text)
     start = bisect.bisect_right(offsets, a) - 1
     end = bisect.bisect_right(offsets, end_char - 1)
     return start, end
@@ -424,13 +525,20 @@ def parse_only(text):
     return {int(x) for x in text.replace("p", "").split(",") if x.strip()}
 
 
-def mask_kwargs(fn, cfg, embeds, pos) -> dict:
+def mask_kwargs(fn, cfg, embeds, pos, embeds_arg=None) -> dict:
     """Keyword arguments for the modeling module's mask builders across transformers
-    versions: the embeddings argument is `input_embeds` or `inputs_embeds`, and
-    cache_position is passed only where it is required (dump_layers_official.py, the
-    validated call, passes none)."""
+    versions. The embeddings argument name comes from the modeling module's
+    `_MASK_INPUT_EMBEDS_ARG` when it defines one (dump_layers_official.py, the validated
+    call, uses exactly that), else from the signature: `input_embeds` or `inputs_embeds`.
+    cache_position is passed only where it is required (the validated call passes none)."""
     params = inspect.signature(fn).parameters
-    if "input_embeds" in params:
+    has_var_kw = any(p.kind is p.VAR_KEYWORD for p in params.values())
+    if embeds_arg is not None:
+        if embeds_arg not in params and not has_var_kw:
+            raise SystemExit(f"{getattr(fn, '__name__', fn)} takes no {embeds_arg!r} "
+                             "argument (the modeling module's _MASK_INPUT_EMBEDS_ARG)")
+        emb_arg = embeds_arg
+    elif "input_embeds" in params:
         emb_arg = "input_embeds"
     elif "inputs_embeds" in params:
         emb_arg = "inputs_embeds"
@@ -441,7 +549,7 @@ def mask_kwargs(fn, cfg, embeds, pos) -> dict:
     cp = params.get("cache_position")
     if cp is not None and cp.default is inspect.Parameter.empty:
         kw["cache_position"] = pos[0]
-    if any(p.kind is p.VAR_KEYWORD for p in params.values()):
+    if has_var_kw:
         return kw
     return {k: v for k, v in kw.items() if k in params}
 
@@ -517,6 +625,9 @@ class ShardReader:
 def _build_layer(torch, mdl, cfg, reader, base, layer, dev, allow_unused):
     with torch.device("meta"):
         mod = mdl.Step3p7DecoderLayer(cfg, layer_idx=layer)
+    # checked on the meta module, before any of the layer's weights is read
+    check_attention_layout(layer, getattr(mod, "attention_type", None),
+                           getattr(cfg, "sliding_window", None))
     mod.self_attn.rotary_emb = mdl.Step3p7RotaryEmbedding(cfg, device=dev, layer_idx=layer)
     want = [k for k in mod.state_dict() if not k.startswith(ROTARY_PREFIX)]
     prefix = f"{base}layers.{layer}."
@@ -568,9 +679,12 @@ def _teacher_forced_pass(args, seqs, table, base, piece):
     text_cfg = raw_cfg.get("text_config", raw_cfg)
     cfg = cfg_mod.Step3p7TextConfig(**text_cfg)
     cfg._attn_implementation = "sdpa"
-    if int(cfg.num_hidden_layers) != N_LAYERS:
-        raise SystemExit(f"config has {cfg.num_hidden_layers} decoder layers, the STEP37 "
-                         f"spec {N_LAYERS}")
+    for name, want in (("num_hidden_layers", N_LAYERS), ("hidden_size", HIDDEN),
+                       ("vocab_size", VOCAB)):
+        if int(getattr(cfg, name, -1)) != want:
+            raise SystemExit(f"config {name} = {getattr(cfg, name, None)}, the STEP37 "
+                             f"spec {want}")
+    embeds_arg = getattr(mdl, "_MASK_INPUT_EMBEDS_ARG", None)
     head_key = lm_head_key(table, base)
     if head_key is None and not (getattr(cfg, "tie_word_embeddings", False)
                                  or raw_cfg.get("tie_word_embeddings", False)):
@@ -598,17 +712,13 @@ def _teacher_forced_pass(args, seqs, table, base, piece):
             t1 = time.perf_counter()
             torch.cuda.reset_peak_memory_stats()
             layer = _build_layer(torch, mdl, cfg, reader, base, L, dev, args.allow_unused_keys)
-            kind = layer.attention_type
+            kind = layer.attention_type                    # checked in _build_layer
+            mask_fn = (mdl.create_causal_mask if kind == "full_attention"
+                       else mdl.create_sliding_window_causal_mask)
             for k in range(len(seqs)):
                 h = hidden[k]
                 pos = torch.arange(h.shape[1], device=dev).unsqueeze(0)
-                if kind == "full_attention":
-                    mask_fn = mdl.create_causal_mask
-                elif kind == "sliding_attention":
-                    mask_fn = mdl.create_sliding_window_causal_mask
-                else:
-                    raise SystemExit(f"layer {L}: unknown attention_type {kind!r}")
-                mask = mask_fn(**mask_kwargs(mask_fn, cfg, h, pos))
+                mask = mask_fn(**mask_kwargs(mask_fn, cfg, h, pos, embeds_arg))
                 y = layer(h, attention_mask=mask, position_ids=pos, cache_position=pos[0])
                 hidden[k] = y[0] if isinstance(y, tuple) else y
                 del mask, y
@@ -617,7 +727,7 @@ def _teacher_forced_pass(args, seqs, table, base, piece):
             reader.close()
             gc.collect()
             torch.cuda.empty_cache()
-            free = tc.read_mem_available_mib()
+            free = read_mem_available_mib()
             dt = time.perf_counter() - t1
             meta["layer_seconds"].append(round(dt, 2))
             meta["layer_peak_alloc_mib"].append(int(peak))
@@ -687,6 +797,7 @@ def run(args) -> dict:
     seqs = load_sequences(files, parse_only(args.only))
     table = tensor_table(args.checkpoint)
     base = detect_base(table)
+    unused = check_text_keys(table, base, lm_head_key(table, base), args.allow_unused_keys)
     plan = memory_plan(table, base, seqs, act_mib=args.act_mib,
                        logits_chunk=args.logits_chunk)
     print(f"rescore plan: {plan['sequences']} sequences, {plan['scored_positions']} scored "
@@ -694,16 +805,17 @@ def run(args) -> dict:
           f"{plan['binding_phase']} (peak layer {plan['peak_layer']}), lm_head "
           f"{plan['lm_head']}", flush=True)
     if args.plan_only:
-        out = {"tool": "rescore_step37", "plan_only": True, "plan": plan}
+        out = {"tool": "rescore_step37", "plan_only": True, "plan": plan,
+               "unused_keys": unused}
         try:
-            out["preflight"] = tc.uma_preflight("rescore", plan, tc.read_mem_available_mib(),
-                                                DM12_FLOOR_MIB)
+            out["preflight"] = uma_preflight("rescore", plan, read_mem_available_mib(),
+                                             DM12_FLOOR_MIB, refuse=False)
         except SystemExit as e:
             out["preflight"] = {"refused_or_unknown": str(e)}
             print(f"preflight: {e}", flush=True)
         args.out.write_text(json.dumps(out, indent=1) + "\n")
         return out
-    pre = tc.uma_preflight("rescore", plan, tc.read_mem_available_mib(), DM12_FLOOR_MIB)
+    pre = uma_preflight("rescore", plan, read_mem_available_mib(), DM12_FLOOR_MIB)
     try:
         import torch
     except ImportError:
@@ -719,14 +831,23 @@ def run(args) -> dict:
     print(json.dumps(summary, indent=2), flush=True)
     out = {"tool": "rescore_step37", "blocks": [str(p) for p in args.blocks],
            "checkpoint": str(args.checkpoint), "plan": plan, "preflight": pre,
-           "meta": meta, "summary": summary, "rows": rows}
+           "unused_keys": unused, "meta": meta, "summary": summary, "rows": rows}
     args.out.write_text(json.dumps(out, indent=1) + "\n")
     print(f"rescore saved: {args.out}", flush=True)
+    if summary["wiring_suspect"]:
+        print(f"WIRING SUSPECT: agreement {summary['agreement_mean_per_position']:.4f} per "
+              f"position is under {WIRING_SUSPECT_BELOW}; inspect the reference composition "
+              "before reading any result (exit 3)", flush=True)
     return out
 
 
+def exit_code(out: dict) -> int:
+    """0, or 3 when the wiring tripwire fired (the output is saved either way)."""
+    return 3 if (out.get("summary") or {}).get("wiring_suspect") else 0
+
+
 def main(argv=None):
-    run(build_parser().parse_args(argv))
+    return exit_code(run(build_parser().parse_args(argv)))
 
 
 if __name__ == "__main__":

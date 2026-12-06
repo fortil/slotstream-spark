@@ -3,6 +3,7 @@ python, no torch: blocks -> sequences, the safetensors-header layout and the mem
 the fail-closed key mapping, the module loader, the mask-argument shim, the per-prompt
 scoring and summary, and the guards in front of the GPU pass."""
 import ast
+import contextlib
 import importlib.util
 import json
 import math
@@ -177,7 +178,8 @@ def test_memory_plan_arithmetic():
     assert max(sizes.values()) == 3_019_898_880                     # one fused projection
     layer_b = sum(sizes.values()) + max(sizes.values())
     hidden_b, mask_b = 21 * 1600 * 4096 * 2, 1600 ** 2 * 4
-    expect = layer_b + hidden_b + mask_b + 4096 * rs.MIB + 512 * rs.MIB
+    inflight_b = 1600 * 4096 * 2                                   # output in flight
+    expect = layer_b + hidden_b + inflight_b + mask_b + 4096 * rs.MIB + 512 * rs.MIB
     assert plan["need_mib"] == -(-expect // rs.MIB)
     assert plan["binding_phase"] == "layer" and plan["peak_layer"] == 3   # first sliding MoE
     assert 16_000 < plan["need_mib"] < 17_000                      # the docstring's ~16 GiB
@@ -379,7 +381,7 @@ def _cli(tmp_path, *extra):
 
 def test_plan_only_never_imports_torch(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", None)       # any `import torch` would raise
-    monkeypatch.setattr(rs.tc, "read_mem_available_mib", lambda path="/proc/meminfo": 90_000)
+    monkeypatch.setattr(rs, "read_mem_available_mib", lambda path="/proc/meminfo": 90_000)
     args, out = _cli(tmp_path, "--plan-only")
     got = rs.run(args)
     saved = json.loads(out.read_text())
@@ -399,7 +401,7 @@ def test_preflight_refusal_comes_before_torch(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sys, "meta_path", [Finder()] + sys.meta_path)
     monkeypatch.delitem(sys.modules, "torch", raising=False)
-    monkeypatch.setattr(rs.tc, "read_mem_available_mib", lambda path="/proc/meminfo": 12_500)
+    monkeypatch.setattr(rs, "read_mem_available_mib", lambda path="/proc/meminfo": 12_500)
     args, out = _cli(tmp_path)
     with pytest.raises(SystemExit, match="preflight"):
         rs.run(args)
@@ -407,7 +409,7 @@ def test_preflight_refusal_comes_before_torch(tmp_path, monkeypatch):
 
 
 def test_gpu_guard_without_torch_or_without_cuda(tmp_path, monkeypatch):
-    monkeypatch.setattr(rs.tc, "read_mem_available_mib", lambda path="/proc/meminfo": 90_000)
+    monkeypatch.setattr(rs, "read_mem_available_mib", lambda path="/proc/meminfo": 90_000)
     args, out = _cli(tmp_path)
     monkeypatch.setitem(sys.modules, "torch", None)
     with pytest.raises(SystemExit, match="needs torch"):
@@ -418,3 +420,161 @@ def test_gpu_guard_without_torch_or_without_cuda(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="is_available"):
         rs.run(args)
     assert not out.exists()
+
+
+# --- audit fixes: preflight seam, key accounting, layout, plan terms, tripwire -----------------
+
+
+def test_read_mem_available_mib(tmp_path):
+    p = tmp_path / "meminfo"
+    p.write_text("MemTotal:       131072000 kB\nMemAvailable:    92160000 kB\n")
+    assert rs.read_mem_available_mib(str(p)) == 90_000
+    p.write_text("MemTotal:       131072000 kB\n")
+    with pytest.raises(SystemExit, match="blind"):
+        rs.read_mem_available_mib(str(p))
+    with pytest.raises(SystemExit, match="blind"):
+        rs.read_mem_available_mib(str(tmp_path / "missing"))
+
+
+def test_preflight_decide_is_the_engine_rule():
+    tree = ast.parse((ROOT / "slotstream_spark" / "runtime" / "step37_engine.py").read_text())
+    eng = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+               and n.name == "preflight_decide")
+    ours = next(n for n in ast.parse(Path(rs.__file__).read_text()).body
+                if isinstance(n, ast.FunctionDef) and n.name == "preflight_decide")
+    ret = [ast.dump(n) for f in (eng, ours) for n in ast.walk(f) if isinstance(n, ast.Return)]
+    assert len(ret) == 2 and ret[0] == ret[1]
+    assert rs.preflight_decide(100, 12_288 + 100, 12_288)
+    assert not rs.preflight_decide(101, 12_288 + 100, 12_288)
+
+
+def test_uma_preflight_refuses_or_records():
+    plan = {"need_mib": 16_500, "binding_phase": "layer"}
+    ok = rs.uma_preflight("rescore", plan, 30_000, 12_288)
+    assert ok == {"need_mib": 16_500, "free_mib": 30_000, "floor_mib": 12_288, "ok": True}
+    with pytest.raises(SystemExit, match="preflight"):
+        rs.uma_preflight("rescore", plan, 28_000, 12_288)          # 28,000 - floor < need
+    rec = rs.uma_preflight("rescore", plan, 28_000, 12_288, refuse=False)
+    assert rec["ok"] is False
+
+
+def test_check_text_keys_is_fail_closed(tmp_path):
+    table = rs.tensor_table(tiny_checkpoint(tmp_path / "ck"))
+    assert rs.check_text_keys(table, "model.", "lm_head.weight") == []
+    extra = list(table) + ["model.extra_norm.weight"]
+    with pytest.raises(SystemExit, match="allow-unused-keys"):
+        rs.check_text_keys(extra, "model.", "lm_head.weight")
+    assert rs.check_text_keys(extra, "model.", "lm_head.weight", allow_unused=True) == [
+        "model.extra_norm.weight"]
+    mtp = list(table) + ["model.layers.47.self_attn.q_proj.weight"]     # next-n 45..47
+    assert rs.check_text_keys(mtp, "model.", "lm_head.weight") == []
+    beyond = list(table) + ["model.layers.48.self_attn.q_proj.weight"]
+    with pytest.raises(SystemExit, match="layers.48"):
+        rs.check_text_keys(beyond, "model.", "lm_head.weight")
+    with pytest.raises(SystemExit, match="lm_head"):                 # head not consumed
+        rs.check_text_keys(table, "model.", None)
+
+
+def test_run_refuses_unconsumed_keys_before_the_preflight(tmp_path, monkeypatch):
+    def no_read(path="/proc/meminfo"):
+        raise AssertionError("the preflight ran before the key accounting")
+    monkeypatch.setattr(rs, "read_mem_available_mib", no_read)
+    args, out = _cli(tmp_path, "--plan-only")
+    write_safetensors(Path(args.checkpoint) / "extra.safetensors",
+                      {"model.extra_norm.weight": ("BF16", (8,))})
+    idx_path = Path(args.checkpoint) / "model.safetensors.index.json"
+    idx = json.loads(idx_path.read_text())
+    idx["weight_map"]["model.extra_norm.weight"] = "extra.safetensors"
+    idx_path.write_text(json.dumps(idx))
+    with pytest.raises(SystemExit, match="nothing consumes"):
+        rs.run(args)
+    assert not out.exists()
+
+
+def test_attention_layout_against_the_spec():
+    assert [rs.expected_attention_type(L) for L in (0, 1, 3, 4, 44)] == [
+        "full_attention", "sliding_attention", "sliding_attention", "full_attention",
+        "full_attention"]
+    assert rs.check_attention_layout(4, "full_attention", None) == "full_attention"
+    assert rs.check_attention_layout(5, "sliding_attention", 512) == "sliding_attention"
+    with pytest.raises(SystemExit, match="spec"):
+        rs.check_attention_layout(4, "sliding_attention", 512)
+    with pytest.raises(SystemExit, match="spec"):
+        rs.check_attention_layout(5, None, 512)
+    with pytest.raises(SystemExit, match="sliding_window"):
+        rs.check_attention_layout(5, "sliding_attention", 4096)
+    with pytest.raises(SystemExit, match="sliding_window"):
+        rs.check_attention_layout(5, "sliding_attention", None)
+
+
+def test_build_layer_checks_the_layout_before_reading_weights():
+    fake_torch = types.SimpleNamespace(device=lambda d: contextlib.nullcontext())
+
+    class Layer:
+        def __init__(self, cfg, layer_idx):
+            self.attention_type = "full_attention"                  # wrong for layer 5
+
+    class Reader:
+        table = {"model.layers.5.a.weight": ("s", 2)}
+
+        def get(self, key, device):
+            raise AssertionError("weights were read before the layout check")
+
+    mdl = types.SimpleNamespace(Step3p7DecoderLayer=Layer)
+    cfg = types.SimpleNamespace(sliding_window=512)
+    with pytest.raises(SystemExit, match="spec"):
+        rs._build_layer(fake_torch, mdl, cfg, Reader(), "model.", 5, "cuda", False)
+
+
+def test_mask_kwargs_follows_the_module_embeds_arg():
+    pos = [[0, 1]]
+
+    def both(config, input_embeds=None, inputs_embeds=None, attention_mask=None,
+             past_key_values=None, position_ids=None):
+        pass
+
+    assert "input_embeds" in rs.mask_kwargs(both, "c", "E", pos)
+    kw = rs.mask_kwargs(both, "c", "E", pos, embeds_arg="inputs_embeds")
+    assert kw["inputs_embeds"] == "E" and "input_embeds" not in kw
+
+    def only_input(config, input_embeds, attention_mask=None):
+        pass
+
+    with pytest.raises(SystemExit, match="_MASK_INPUT_EMBEDS_ARG"):
+        rs.mask_kwargs(only_input, "c", "E", pos, embeds_arg="inputs_embeds")
+
+
+def test_memory_plan_head_phase_counts_every_live_logits_copy():
+    table = _step37_table()
+    seqs = [{"input_ids": [0] * 100, "gen_ids": [0] * 50}]
+    plan = rs.memory_plan(table, "model.", seqs, act_mib=0, logits_chunk=8192)
+    head_b = 128_896 * 4096 * 2
+    hidden_b = 100 * 4096 * 2
+    logits_b = 8192 * 128_896 * (2 + 4 + 4 + 1)
+    expect = 2 * head_b + 4096 * 2 + hidden_b + logits_b
+    assert plan["binding_phase"] == "head"
+    assert plan["need_mib"] == -(-(expect + 512 * rs.MIB) // rs.MIB)
+
+
+def test_exit_code_reports_the_wiring_tripwire():
+    assert rs.exit_code({"summary": {"wiring_suspect": True}}) == 3
+    assert rs.exit_code({"summary": {"wiring_suspect": False}}) == 0
+    assert rs.exit_code({"plan_only": True}) == 0
+
+
+def test_only_tool_end_comes_from_the_toolcall_module():
+    tree = ast.parse(Path(rs.__file__).read_text())
+    imports = [n for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom))]
+    tc = [n for n in imports if (getattr(n, "module", None) == "toolcall_step37"
+                                 or any(a.name == "toolcall_step37" for a in n.names))]
+    assert len(tc) == 1 and isinstance(tc[0], ast.ImportFrom)
+    assert [a.name for a in tc[0].names] == ["TOOL_END"]
+
+
+def test_plan_only_records_a_refusal_without_raising(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", None)
+    monkeypatch.setattr(rs, "read_mem_available_mib", lambda path="/proc/meminfo": 12_500)
+    args, out = _cli(tmp_path, "--plan-only")
+    got = rs.run(args)
+    assert got["preflight"]["ok"] is False
+    assert json.loads(out.read_text())["preflight"]["free_mib"] == 12_500
