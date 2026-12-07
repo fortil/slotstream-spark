@@ -105,7 +105,7 @@ def routed_prefill(x, slots, weights, pool, spec, *, aligned=None) -> torch.Tens
     row_token = torch.arange(t, device=x.device, dtype=torch.int32).repeat_interleave(spec.top_k)
     out_rows = torch.zeros((t * spec.top_k, spec.hidden_size), dtype=torch.float32, device=x.device)
     h_buf = torch.empty((t * spec.top_k, spec.moe_intermediate), dtype=torch.bfloat16, device=x.device)
-    fused_moe6(x, row_token, weights, slots, pool, h_buf, out_rows, spec,
+    fused_moe6(x, row_token, weights.reshape(-1), slots.reshape(-1), pool, h_buf, out_rows, spec,
                limit=spec.swiglu_limit_experts, aligned=aligned)
     return combine_rank_order(out_rows, t, spec.top_k)
 

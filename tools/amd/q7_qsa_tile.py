@@ -260,7 +260,7 @@ def run(args, out_dir) -> int:
                 _one_call(torch, qsa_tile_mod, caches, inp, variant, rows > 1)
                 torch.cuda.synchronize()
             except Exception as e:   # a failed compile never blocks the other tile
-                err = f"{type(e).__name__}: {str(e).splitlines()[0]}"
+                err = f"{type(e).__name__}: {(str(e).splitlines() or [''])[0]}"
             wall = time.perf_counter() - t0
             compiled = err is None
             summary["tiles"][str(variant)]["compiled"][str(rows)] = compiled

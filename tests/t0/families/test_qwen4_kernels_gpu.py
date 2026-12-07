@@ -22,6 +22,8 @@ from slotstream_spark.kernels import affine_ref  # noqa: E402
 from slotstream_spark.kernels import gemv_affine, gemm_affine  # noqa: E402
 from slotstream_spark.kernels import ple_rows6, qsa_tile, tuning  # noqa: E402
 from slotstream_spark.kernels import qwen4_ops, vendored  # noqa: E402
+from slotstream_spark.kernels.fused_moe6_affine import BLOCK_M  # noqa: E402
+from slotstream_spark.kernels.moe_align import moe_align  # noqa: E402
 from slotstream_spark.kernels import qwen4_twin as twin  # noqa: E402
 from slotstream_spark.kernels import qwen4_twin_ops as tops  # noqa: E402
 from slotstream_spark.model.families import QWEN4, qwen4_loader  # noqa: E402
@@ -251,12 +253,13 @@ def test_routed_prefill_qwen4(t):
     # a HIPGraph replay of the same call equals eager
     warm_stream = torch.cuda.Stream()
     warm_stream.wait_stream(torch.cuda.current_stream())
+    aligned = moe_align(slots_dev.reshape(-1), pool.shape[0], BLOCK_M)   # outside the capture
     with torch.cuda.stream(warm_stream):
-        out_warm = qwen4_ops.routed_prefill(x_dev, slots_dev, weights_dev, pool, QWEN4)
+        out_warm = qwen4_ops.routed_prefill(x_dev, slots_dev, weights_dev, pool, QWEN4, aligned=aligned)
     torch.cuda.current_stream().wait_stream(warm_stream)
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):
-        out_graph = qwen4_ops.routed_prefill(x_dev, slots_dev, weights_dev, pool, QWEN4)
+        out_graph = qwen4_ops.routed_prefill(x_dev, slots_dev, weights_dev, pool, QWEN4, aligned=aligned)
     graph.replay()
     torch.cuda.synchronize()
     assert torch.equal(out_graph, out_warm)
@@ -663,12 +666,13 @@ def test_real_artifact_records_and_resident():
         pytest.skip("SLOTSTREAM_QWEN4_ARTIFACT is not set")
     loader = qwen4_loader.Qwen4Loader(directory)
     pool_np = loader.read_layer(0)[:16]
+    pool = _dev(pool_np)
     rng = np.random.default_rng(900)
     x = rng.standard_normal(QWEN4.hidden_size).astype(np.float32)
     slots = np.array([3, 3, 1, 0, 7, 2, 11, 3], dtype=np.int32)
     w = np.abs(rng.standard_normal(len(slots)).astype(np.float32))
     w = (w / w.sum()).astype(np.float32)
-    got = qwen4_ops.routed_decode(_dev(pool_np).data_ptr(), _dev(slots), _dev(w), _dev(x), QWEN4)
+    got = qwen4_ops.routed_decode(pool.data_ptr(), _dev(slots), _dev(w), _dev(x), QWEN4)
     assert _rel2np(got, twin.moe6_decode(pool_np, slots, w, x, QWEN4)) <= DECODE_REL
     name = "model.language_model.layers.0.linear_attn.in_proj_qkv.weight"
     ra = loader.resident_affine(name)
