@@ -4,7 +4,8 @@ flash-linear-attention 0.5.2 gated delta rule.
 The vendored packages live under third_party/vendor and are put on sys.path here. Everything works
 on one sequence (request 0): the paged metadata is block_table = arange, `seq_lens` a device tensor.
 Norm weights in this project are folded (the checkpoint stores 1 + w); the vendored kernels compute
-x * (1 + w), so the adapters pass `w_folded.float() - 1` (exact in fp32 for bf16 w).
+x * (1 + w), so the adapters pass `w_folded.float() - 1` (exact in fp32 for bf16 w). Qwen4 stores
+raw weights and passes `raw_norm(s)=True`, which hands `w.float()` to the kernels.
 
 QSA per full-attention layer, in call order:
   cache = QSACache(max_ctx, device)
@@ -31,7 +32,7 @@ _MOD = {}
 
 def _ops():
     """Import the vendored modules on first use (they need torch and triton, and CUDA only when called)."""
-    if not _MOD:
+    if "qsa" not in _MOD:
         from qwen4_exp_ops import _shims, hc, qsa, qsa_cache, qsa_indexer, qsa_prepare
         _MOD.update(shims=_shims, hc=hc, qsa=qsa, cache=qsa_cache, indexer=qsa_indexer, prepare=qsa_prepare)
     return _MOD
@@ -49,6 +50,14 @@ def gemma_weight(w_folded: torch.Tensor) -> torch.Tensor:
     return (w_folded.float() - 1.0).contiguous()
 
 
+def _vendor_norm(w, raw: bool) -> torch.Tensor:
+    """The weight a vendored gemma kernel receives: `w.float()` when the caller stores raw
+    weights (Qwen4), `gemma_weight(w)` under this project's folded convention (default)."""
+    if raw:
+        return w.float().contiguous()
+    return gemma_weight(w)
+
+
 def _lin(w):
     if isinstance(w, (AffineWeight, DenseWeight)):
         return w
@@ -56,14 +65,15 @@ def _lin(w):
 
 
 # ---------------------------------------------------------------- hyper-connections
-def hc_mix(hyp, norm_w, down, up, inject=None, hc_count=4, eps=1e-6):
+def hc_mix(hyp, norm_w, down, up, inject=None, hc_count=4, eps=1e-6, *, raw_norm=False):
     """Gated residual mix of one HC block: hyp [R, 4H] bf16 -> (mixed [R, H] bf16, inj_logits [R, 4] | None, hn).
 
-    hn = group RMSNorm of hyp (folded `norm_w` [4H]); m = silu(down(hn) / hc); gate = up(m);
+    hn = group RMSNorm of hyp (`norm_w` [4H], folded by default, raw with `raw_norm=True`);
+    m = silu(down(hn) / hc); gate = up(m);
     mixed = mean over streams of sigmoid(gate) * hn; inj_logits = inject(hn) (None for the final mixer).
     The low-rank linears go through `gemv` (bf16 dense or affine weights)."""
     hc = _ops()["hc"]
-    hn = hc.grouped_gemma_rmsnorm(hyp, gemma_weight(norm_w), eps, hc_count)
+    hn = hc.grouped_gemma_rmsnorm(hyp, _vendor_norm(norm_w, raw_norm), eps, hc_count)
     d = gemv(hn, _lin(down)).to(hn.dtype)
     m = hc.hc_silu(d, hc_count)
     g = gemv(m, _lin(up)).to(hn.dtype)
@@ -77,9 +87,9 @@ def hc_residual(hyp, block_out, inj_logits, hc_count=4):
     return _ops()["hc"].hc_combine(hyp, block_out, inj_logits, hc_count)
 
 
-def hc_residual_norm(hyp, block_out, inj_logits, next_norm_w, eps=1e-6, hc_count=4):
+def hc_residual_norm(hyp, block_out, inj_logits, next_norm_w, eps=1e-6, hc_count=4, *, raw_norm=False):
     """hc_residual fused with the next block's group RMSNorm: returns (new hyp, hn)."""
-    return _ops()["hc"].hc_combine_norm(hyp, block_out, inj_logits, gemma_weight(next_norm_w), eps, hc_count)
+    return _ops()["hc"].hc_combine_norm(hyp, block_out, inj_logits, _vendor_norm(next_norm_w, raw_norm), eps, hc_count)
 
 
 # ---------------------------------------------------------------- gated delta rule
@@ -192,11 +202,12 @@ def _metadata(cache, t, start):
     return dict(qsl=qsl, seq=seq, slots=slots, ring=ring, comp=comp, k_work=kw, t=t, start=start)
 
 
-def qsa_store_kv(cache, qkv, iq, ik, positions_start, q_norm, k_norm, iq_norm, ik_norm):
+def qsa_store_kv(cache, qkv, iq, ik, positions_start, q_norm, k_norm, iq_norm, ik_norm, *, raw_norms=False):
     """Norm + RoPE of the main and indexer queries, K/V store, raw-key ring update and compression of the
     groups that complete. qkv [T, (2*24+2*2)*256] bf16 = per head [q, gate] then k then v; iq [T, 4*128],
-    ik [T, 128] (raw indexer projections); norm weights are the folded ones. Returns (q_idx [T, 4, 128],
-    q [T, 24, 256], gate [T, 24, 256]) and advances cache.pos."""
+    ik [T, 128] (raw indexer projections); the four norm weights are folded by default, raw with
+    `raw_norms=True`. Returns (q_idx [T, 4, 128], q [T, 24, 256], gate [T, 24, 256]) and advances
+    cache.pos."""
     m = _ops()
     s = cache.s
     t = qkv.shape[0]
@@ -207,10 +218,11 @@ def qsa_store_kv(cache, qkv, iq, ik, positions_start, q_norm, k_norm, iq_norm, i
     comp_slots = meta["comp"][3]
     q_idx = torch.empty(t, s.index_heads, s.index_dim, dtype=torch.bfloat16, device=qkv.device)
     q, gate = m["prepare"].qsa_prepare(
-        iq, ik, positions, cache.cos_sin, gemma_weight(iq_norm), gemma_weight(ik_norm), s.eps, q_idx,
-        cache.ring, ring_slots, cache.ring_table, meta["qsl"], meta["comp"][1], cache.comp, comp_slots,
-        meta["k_work"], compress_ratio=s.ratio, mrope_section=None, rope_pos_offset=None,
-        main_qkv=qkv, main_q_norm_weight=gemma_weight(q_norm), main_k_norm_weight=gemma_weight(k_norm),
+        iq, ik, positions, cache.cos_sin, _vendor_norm(iq_norm, raw_norms), _vendor_norm(ik_norm, raw_norms),
+        s.eps, q_idx, cache.ring, ring_slots, cache.ring_table, meta["qsl"], meta["comp"][1], cache.comp,
+        comp_slots, meta["k_work"], compress_ratio=s.ratio, mrope_section=None, rope_pos_offset=None,
+        main_qkv=qkv, main_q_norm_weight=_vendor_norm(q_norm, raw_norms),
+        main_k_norm_weight=_vendor_norm(k_norm, raw_norms),
         main_eps=s.eps, main_kv_cache=cache.main_kv, main_slot_mapping=meta["slots"],
         main_k_scale=1.0, main_v_scale=1.0)
     cache.last = meta
@@ -218,7 +230,7 @@ def qsa_store_kv(cache, qkv, iq, ik, positions_start, q_norm, k_norm, iq_norm, i
     return q_idx, q, gate
 
 
-def _attend(cache, q_idx, q, gate, decode):
+def _attend(cache, q_idx, q, gate, decode, block_m=None):
     m = _ops()
     s = cache.s
     meta = cache.last
@@ -237,22 +249,29 @@ def _attend(cache, q_idx, q, gate, decode):
     m["indexer"].expand_qsa_block_indices(block_indices, comp_lp, comp_vb, s.ratio, s.budget, logical)
     token_to_req = torch.zeros(t, dtype=torch.int32, device=q.device)
     hd = s.head_dim
-    out = m["qsa"].qsa_sparse_paged_attention(
-        q, cache.main_kv[..., :hd], cache.main_kv[..., hd:], logical, cache.main_table, token_to_req,
-        not decode, output_gate=gate)
+    if block_m is None:
+        out = m["qsa"].qsa_sparse_paged_attention(
+            q, cache.main_kv[..., :hd], cache.main_kv[..., hd:], logical, cache.main_table, token_to_req,
+            not decode, output_gate=gate)
+    else:
+        from .qsa_tile import qsa_attention
+        out = qsa_attention(
+            q, cache.main_kv[..., :hd], cache.main_kv[..., hd:], logical, cache.main_table, token_to_req,
+            not decode, output_gate=gate, block_m=block_m)
     cache.last = dict(meta, block_indices=block_indices, logical=logical)
     return out
 
 
-def qsa_decode(cache, q_idx, q, gate):
+def qsa_decode(cache, q_idx, q, gate, *, block_m=None):
     """Decode (or verify) the T rows just stored by qsa_store_kv: select blocks, sparse attention.
-    Returns [T, 24, 256] bf16, already gated by sigmoid(gate)."""
-    return _attend(cache, q_idx, q, gate, decode=True)
+    Returns [T, 24, 256] bf16, already gated by sigmoid(gate). `block_m` forces the QSA tile
+    (None keeps the vendored launcher's `next_power_of_2(group)`)."""
+    return _attend(cache, q_idx, q, gate, decode=True, block_m=block_m)
 
 
-def qsa_prefill(cache, q_idx, q, gate):
+def qsa_prefill(cache, q_idx, q, gate, *, block_m=None):
     """Same for a prompt chunk (T queries of one request)."""
-    return _attend(cache, q_idx, q, gate, decode=False)
+    return _attend(cache, q_idx, q, gate, decode=False, block_m=block_m)
 
 
 def selected_tokens(cache):
