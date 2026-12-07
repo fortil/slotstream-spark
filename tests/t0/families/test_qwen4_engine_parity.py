@@ -315,6 +315,10 @@ def test_twin_teacher_forced_default_tier_passes_and_strict_fails(twin_engine, s
     fp32 = stub_pair["fp32"].logits
     decisive = _bind_argmax(np.argmax(trace.logits, axis=1), fp32)
     assert decisive == _decisive_positions(fp32)
+    # strength pin: the decisive set may not silently shrink below the plan's
+    # floor (13 of the 14 MODEL_PROMPT positions); non-emptiness alone would
+    # let a one-position set pass every argmax bind.
+    assert len(decisive) >= len(MODEL_PROMPT) - 2
     limits = {**stub_pair["limits"], "decisive_positions": decisive}
     report = qwen4_parity.compare(_trace_dict(trace), stub_pair["fp32"], limits)
     assert report["verdict"] == "PASS", report
