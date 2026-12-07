@@ -251,9 +251,9 @@ def test_routed_prefill_qwen4(t):
         got_small = qwen4_ops.routed_prefill(x_dev[:64], slots_dev[:64], weights_dev[:64], pool, QWEN4)
         assert torch.equal(got_small, got[:64])
     # a HIPGraph replay of the same call equals eager
+    aligned = moe_align(slots_dev.reshape(-1), pool.shape[0], BLOCK_M)   # outside the capture
     warm_stream = torch.cuda.Stream()
     warm_stream.wait_stream(torch.cuda.current_stream())
-    aligned = moe_align(slots_dev.reshape(-1), pool.shape[0], BLOCK_M)   # outside the capture
     with torch.cuda.stream(warm_stream):
         out_warm = qwen4_ops.routed_prefill(x_dev, slots_dev, weights_dev, pool, QWEN4, aligned=aligned)
     torch.cuda.current_stream().wait_stream(warm_stream)

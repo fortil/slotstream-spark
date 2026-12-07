@@ -96,7 +96,11 @@ def routed_decode(base_addr: int, slots, weights, x, spec) -> torch.Tensor:
 def routed_prefill(x, slots, weights, pool, spec, *, aligned=None) -> torch.Tensor:
     """The routed prefill: `fused_moe6` over the pool records (limit `spec.swiglu_limit_experts`)
     into zeroed fp32 rows, then `combine_rank_order` with K = `spec.top_k` -> fp32 [T, H].
-    The rows of negative slots stay zeroed, so the combine never sees garbage."""
+    The rows of negative slots stay zeroed, so the combine never sees garbage.
+
+    `aligned` carries a precomputed `moe_align` result made with the `BLOCK_M` of `fused_moe6_affine`
+    (the tile `fused_moe6` uses); it is only valid for the same flattened `slots` of this call. It is
+    required for HIPGraph capture, where `moe_align` must not run inside the graph."""
     t = x.shape[0]
     if slots.dtype != torch.int32 or tuple(slots.shape) != (t, spec.top_k) or not slots.is_contiguous():
         raise ValueError(f"slots must be contiguous int32 [{t}, {spec.top_k}]")
