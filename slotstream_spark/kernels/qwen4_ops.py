@@ -180,3 +180,39 @@ def hc_residual_norm(hyp, block_out, inj, next_norm_w, *, spec):
 hc_residual = vendored.hc_residual
 gdn_decode = vendored.gdn_decode
 gdn_prefill = vendored.gdn_prefill
+
+
+def causal_conv_silu(x, state, taps, dilation: int) -> tuple:
+    """The Qwen4 causal depthwise conv followed by silu (GDN: kernel 4, dilation 1, modeling:535-542;
+    PLE: kernel 4, dilation = ngram_size, modeling:945-966). `x` bf16 [T, C], `state` [S, C] with
+    S = (K - 1) * dilation, `taps` [C, K]; the newest row meets `taps[:, K - 1]`.
+    Returns (silu(y) in x's dtype, contiguous [T, C]; new state = last S rows of the concat)."""
+    if x.dim() != 2 or state.dim() != 2 or taps.dim() != 2:
+        raise ValueError("x, state and taps must be 2-D")
+    c = x.shape[1]
+    k = taps.shape[1]
+    s = (k - 1) * dilation
+    if taps.shape[0] != c or tuple(state.shape) != (s, c):
+        raise ValueError(f"state must be [{s}, {c}] and taps [{c}, K], got {tuple(state.shape)} {tuple(taps.shape)}")
+    full = torch.cat([state, x], 0)
+    y = F.conv1d(full.float().t().unsqueeze(0), taps.float().unsqueeze(1), None, groups=c,
+                 dilation=dilation)[0].t()
+    return F.silu(y).to(x.dtype).contiguous(), full[-s:].clone()
+
+
+def gdn_gates(b, a, a_log, dt_bias) -> tuple:
+    """The GDN gates, modeling:559-561: `beta = sigmoid(b)` and
+    `g = -exp(A_log) * softplus(a + dt_bias)`, both fp32."""
+    beta = torch.sigmoid(b.float())
+    g = -a_log.float().exp() * F.softplus(a.float() + dt_bias.float())
+    return beta, g
+
+
+def ple_gated(key_normed, query_normed, value, *, spec) -> torch.Tensor:
+    """The PLE gate, modeling:981-983: per-stream dot scaled by H^-0.5, signed square root with the
+    1e-6 clamp, sigmoid, times the value, flattened over the streams -> `value.dtype`."""
+    kn = key_normed.reshape(-1, spec.hc_count, spec.hidden_size)
+    qn = query_normed.reshape(-1, spec.hc_count, spec.hidden_size)
+    d = (kn.float() * qn.float()).sum(-1, keepdim=True) / (spec.hidden_size ** 0.5)
+    gate = d.abs().clamp_min(1e-6).sqrt() * d.sign()
+    return (torch.sigmoid(gate) * value.float().unsqueeze(-2)).flatten(-2).to(value.dtype)
