@@ -291,8 +291,9 @@ def test_ple_rows6_real_artifact():
     ids += list(rng.choice(QWEN4.ngram_rows, size=256, replace=False))
     ids = np.array(sorted(set(int(i) for i in ids)), dtype=np.int64)
     table = np.ascontiguousarray(loader.ngram_rows(ids.tolist())).view("<i4")
-    got = ple_rows6.ple_rows6(_dev(table), _dev(ids), QWEN4)
-    assert np.array_equal(_bits_np(got), twin.ple_rows6(table, ids, QWEN4))
+    local_ids = np.arange(len(ids), dtype=np.int64)   # the partial table holds exactly these rows
+    got = ple_rows6.ple_rows6(_dev(table), _dev(local_ids), QWEN4)
+    assert np.array_equal(_bits_np(got), twin.ple_rows6(table, local_ids, QWEN4))
 
 
 def test_ple_rows6_int64_addressing():
@@ -470,8 +471,9 @@ def test_qsa_tile_both_block_m():
         again = qsa_tile.qsa_attention(q_dev, k_cache, v_cache, logical_dev, block_table,
                                        token_to_req, True, output_gate=gate_dev, block_m=bm)
         assert torch.equal(outs[bm], again)
-        worst_shared = max((v for key, v in qsa_tile.SHARED.items() if key[0] == bm), default=0)
-        assert worst_shared <= tuning.AMD_SMEM_LIMIT
+        recorded = [v for key, v in qsa_tile.SHARED.items() if key[0] == bm]
+        assert recorded, f"no shared-memory record for BLOCK_M {bm}"
+        assert max(recorded) <= tuning.AMD_SMEM_LIMIT
     vendored_out = vendored._ops()["qsa"].qsa_sparse_paged_attention(
         q_dev, k_cache, v_cache, logical_dev, block_table, token_to_req, True, output_gate=gate_dev)
     assert torch.equal(outs[8], vendored_out)
@@ -537,22 +539,33 @@ def test_qsa_store_raw_norms_qwen4():
     k64 = twin.bf16_to_f32(_bits_np(cache.main_kv[0, :16, :, :256])).astype(np.float64)
     want_k = ref.rope(ref.rms_norm(twin.bf16_to_f32(d["k"]).astype(np.float64),
                                    ref.fold_norm(d["k_norm"]), 1e-6), cos, sin)
-    assert _rel2np(k64, want_k) <= REL_L2_MAX
+    assert twin.rel_l2(k64, want_k) <= REL_L2_MAX
     want_iq = ref.rope(ref.rms_norm(twin.bf16_to_f32(d["iq"]).astype(np.float64),
                                     ref.fold_norm(d["iq_norm"]), 1e-6), cos, sin)
     assert _rel2np(q_idx, want_iq) <= REL_L2_MAX
-    comp_slots = cache.last["comp"][3][:4].detach().cpu().numpy()
+    comp_slots = cache.last["comp"][3].detach().cpu().numpy()
+    comp_slots = comp_slots[comp_slots >= 0]        # PAD_SLOT_ID sits on non-boundary tokens
+    assert len(comp_slots) == 4
     got_ik = twin.bf16_to_f32(_bits_np(cache.comp[comp_slots // 64, comp_slots % 64, 0])).astype(np.float64)
     want_ik = np.stack([ref.compress_group_key(
         twin.bf16_to_f32(d["ik"][4 * g:4 * g + 4]).astype(np.float64), ref.fold_norm(d["ik_norm"]),
         1e-6, cos[4 * g:4 * g + 1], sin[4 * g:4 * g + 1]) for g in range(4)])
-    assert _rel2np(got_ik, want_ik) <= REL_L2_MAX
-    # control: the folded convention applied to raw weights is wrong by construction
+    assert twin.rel_l2(got_ik, want_ik) <= REL_L2_MAX
+    # control: the folded convention applied to raw weights is wrong by construction,
+    # on all four arguments (q and k of the main cache, iq and ik of the compressed cache)
     cache2 = qwen4_ops.qsa_cache(QWEN4, DEV)
     q_idx2, q2, _ = vendored.qsa_store_kv(cache2, qkv_dev, iq_dev, ik_dev, 0, *norm_devs,
                                           raw_norms=False)
     assert _rel2np(q2, want_q) > 0.2
     assert _rel2np(q_idx2, want_iq) > 0.2
+    k64_ctrl = twin.bf16_to_f32(_bits_np(cache2.main_kv[0, :16, :, :256])).astype(np.float64)
+    assert twin.rel_l2(k64_ctrl, want_k) > 0.2
+    ctrl_slots = cache2.last["comp"][3].detach().cpu().numpy()
+    ctrl_slots = ctrl_slots[ctrl_slots >= 0]
+    assert len(ctrl_slots) == 4
+    got_ik_ctrl = twin.bf16_to_f32(
+        _bits_np(cache2.comp[ctrl_slots // 64, ctrl_slots % 64, 0])).astype(np.float64)
+    assert twin.rel_l2(got_ik_ctrl, want_ik) > 0.2
 
 
 def test_qwen4_adapter_qsa_path():
@@ -583,7 +596,9 @@ def test_qwen4_adapter_qsa_path():
     # fp64 on a declared subset: 32 prefill rows and the one decode row, through the cache
     k64 = twin.bf16_to_f32(_bits_np(cache.main_kv[..., :256]).reshape(32768, 2, 256)).astype(np.float64)
     v64 = twin.bf16_to_f32(_bits_np(cache.main_kv[..., 256:]).reshape(32768, 2, 256)).astype(np.float64)
-    q64 = twin.bf16_to_f32(d["q"]).astype(np.float64)
+    # q as qsa_attend receives it: normalized, rotated and returned by qsa_store
+    q64 = twin.bf16_to_f32(_bits_np(q)).astype(np.float64)
+    q64_dec = twin.bf16_to_f32(_bits_np(q2)).astype(np.float64)
     g64 = twin.bf16_to_f32(d["gate"]).astype(np.float64)
     bits_by_bm = {bm: _bits_np(outs[bm]) for bm in outs}
     for i in range(0, 2048, 64):
@@ -595,7 +610,7 @@ def test_qwen4_adapter_qsa_path():
             assert twin.rel_l2(got, want) <= REL_L2_MAX
     sel = logical_dec[0, :int(logical_dec[0, 2051])]
     sel = sel[sel >= 0]
-    want_dec = _sparse64_row(q64[2048], k64, v64, sel) * ref.sigmoid(g64[2048])
+    want_dec = _sparse64_row(q64_dec[0], k64, v64, sel) * ref.sigmoid(g64[2048])
     for bm in (8, 16):
         got = twin.bf16_to_f32(_bits_np(dec[bm])).astype(np.float64)[0]
         assert twin.rel_l2(got, want_dec) <= REL_L2_MAX
@@ -662,9 +677,9 @@ def test_real_artifact_records_and_resident():
         s=torch.from_numpy(np.ascontiguousarray(ra.s)).to(DEV).view(torch.bfloat16),
         b=torch.from_numpy(np.ascontiguousarray(ra.b)).to(DEV).view(torch.bfloat16),
         bits=ra.bits, gs=ra.gs, n=ra.n, k=ra.k)
-    xg = torch.from_numpy(np.ascontiguousarray(x)).to(DEV)
+    xg = torch.from_numpy(np.ascontiguousarray(x[None, :])).to(DEV)   # the gemv paths take 2-D x
     ggot = gemv_affine.gemv(xg, w8)
     cfg = tuning.config_for(ra.n, ra.k, 8, 64)
-    tg = twin.gemv8(x, ra.q[:256], ra.s[:256], ra.b[:256], group_size=64,
+    tg = twin.gemv8(x[None, :], ra.q[:256], ra.s[:256], ra.b[:256], group_size=64,
                     block_k=cfg["block_k"], split_k=cfg["split_k"])
     assert _rel2np(ggot[:, :256], tg) <= DECODE_REL

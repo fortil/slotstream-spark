@@ -3,6 +3,7 @@ refusals, the version pins and the runbook's path and character rules (no torch,
 no GPU)."""
 import json
 import re
+import statistics
 import subprocess
 import sys
 import types
@@ -77,6 +78,14 @@ def test_decide_shared_overflow_picks_other_tile():
     assert q7.decide(_summary(t8=t8))["block_m"] == 16
 
 
+def test_decide_missing_shared_record_picks_other_tile():
+    """A tile with no shared-memory record at all (Triton attached no metadata)
+    is not eligible: a vacuous max over an empty list must not pass."""
+    t8 = _eligible_tile(8)
+    t8["shared"] = [[16, 32, 1, 32_768]]          # every record belongs to BLOCK_M 16
+    assert q7.decide(_summary(t8=t8))["block_m"] == 16
+
+
 def test_decide_no_eligible_reopens():
     t8 = _eligible_tile(8)
     t8["compiled"] = {str(r): False for r in q7.ROWS}
@@ -143,7 +152,30 @@ def test_cache_is_cold(tmp_path):
     assert q7.cache_is_cold(tmp_path / "missing") is False
 
 
-# --- (f) the runbook ------------------------------------------------------------------------
+# --- (f) the timing statistics ----------------------------------------------------------
+def test_block_medians_one_median_per_abba_quartet():
+    """Per-replay times arrive as two legs per quartet; each quartet gets one median
+    over both legs, and no quartet's values leak into the next."""
+    replays = 3
+    q0 = [10.0, 12.0, 11.0, 50.0, 52.0, 51.0]              # quartet 0, legs 1 and 2
+    q1 = [20.0, 19.0, 21.0, 30.0, 32.0, 31.0]              # quartet 1, legs 1 and 2
+    got = q7._block_medians(q0 + q1, 2, replays)
+    assert got == [statistics.median(q0), statistics.median(q1)]
+
+
+def test_block_medians_yields_exactly_one_median_per_quartet():
+    """One quartet of two legs gives exactly one median over both legs, not one per
+    replay block."""
+    raw = [1.0] * 10 + [9.0] * 10
+    assert q7._block_medians(raw, 1, 10) == [5.0]
+
+
+def test_paired_ratios_pairs_by_replica_index():
+    assert q7.paired_ratios([2.0, 4.0, 5.0], [1.0, 8.0, 5.0]) == [0.5, 2.0, 1.0]
+    assert q7.paired_ratios([], []) == []
+
+
+# --- (g) the runbook ------------------------------------------------------------------------
 def _span_tokens(text):
     seen = set()
     for span in runbook_check.SPAN.findall(text):

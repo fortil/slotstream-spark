@@ -184,7 +184,7 @@ def _fused_swap(parts_all, x64, row_token, weights, slots):
         p = parts_all[int(slots[i])]
         g = x64[row_token[i]] @ _f64_expert(p, "up").T
         u = x64[row_token[i]] @ _f64_expert(p, "gate").T
-        out[row_token[i]] += (ref.silu(g) * u) @ _f64_expert(p, "down").T * weights[i]
+        out[i] = (ref.silu(g) * u) @ _f64_expert(p, "down").T * weights[i]
     return out.astype(np.float32)
 
 

@@ -77,11 +77,11 @@ def qsa_attention(q, k_cache, v_cache, logical_indices, block_table, token_to_re
     assert out.stride(2) == 1
     assert output_gate.is_contiguous()
     output_gate_view = output_gate.view_as(q)
-    if not q.shape[0]:
-        return out
-
+    # the tile is validated even for an empty batch, so a bad block_m fails closed
     group_size = q.shape[1] // k_cache.shape[2]
     bm = layout.qsa_block_m(group_size, block_m)
+    if not q.shape[0]:
+        return out
     selection_width = logical_indices.shape[1] - 1  # trailing column is the count
     block_n, partial_warps, num_tiles, num_splits = qsa._select_config(
         q.shape[0], k_cache.shape[2], use_prefill_config, selection_width, False)

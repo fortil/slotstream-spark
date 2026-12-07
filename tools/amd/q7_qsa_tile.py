@@ -106,21 +106,29 @@ def paired_ratios(times8, times16) -> list:
     return [t16 / t8 for t8, t16 in zip(times8, times16)]
 
 
+def smem_within_limit(shared_rows, bm: int) -> bool:
+    """True when at least one shared-memory record exists for `bm` and every record
+    is within SMEM_LIMIT. No record at all means Triton attached no metadata, and a
+    tile must not pass on the strength of a vacuous `default=0`."""
+    entries = [row[3] for row in shared_rows if row[0] == bm]
+    return bool(entries) and max(entries) <= SMEM_LIMIT
+
+
 def decide(summary: dict) -> dict:
     """The written decision rule over the run summary.
 
-    A tile is eligible when every row shape compiled, its shared memory over the
-    recorded (block_m, block_n, num_splits) triples is at most `SMEM_LIMIT`, every
-    parity is at most `PARITY_REL`, and its output is deterministic. With two
-    eligible tiles: the median paired ratio at rows 1 decides outside the tie band,
-    then rows 2048; a full tie keeps 8 (no padded rows, the upstream tile)."""
+    A tile is eligible when every row shape compiled, at least one shared-memory
+    record exists for it over the recorded (block_m, block_n, num_splits) triples and
+    all of them are at most `SMEM_LIMIT`, every parity is at most `PARITY_REL`, and
+    its output is deterministic. With two eligible tiles: the median paired ratio at
+    rows 1 decides outside the tie band, then rows 2048; a full tie keeps 8 (no
+    padded rows, the upstream tile)."""
     eligible = {}
     for name, t in summary["tiles"].items():
         bm = int(name)
         if not all(t["compiled"].values()):
             continue
-        shared = max((row[3] for row in t["shared"] if row[0] == bm), default=0)
-        if shared > SMEM_LIMIT:
+        if not smem_within_limit(t["shared"], bm):
             continue
         if not all(v <= PARITY_REL for v in t["parity"].values()):
             continue
@@ -290,7 +298,9 @@ def run(args, out_dir) -> int:
                 kv_page, kv_off = sel // 64, sel % 64
                 k64 = caches[0][0][kv_page, kv_off].double().cpu().numpy().transpose(1, 0, 2)
                 v64 = caches[0][1][kv_page, kv_off].double().cpu().numpy().transpose(1, 0, 2)
-                rels.append(_rel_of_row(bits[i], q64, k64, v64, g64, sel, ref))
+                # k64 and v64 are already pre-selected: the reference token list is local
+                rels.append(_rel_of_row(bits[i], q64, k64, v64, g64,
+                                        np.arange(len(sel), dtype=np.int64), ref))
             parity[str(rows)] = max(rels)
         summary["tiles"][str(variant)]["parity"] = parity
         summary["tiles"][str(variant)]["deterministic"] = deterministic
@@ -309,8 +319,7 @@ def run(args, out_dir) -> int:
     # --- timing phase, eligible tiles only, on the warm cache ----------------------
     eligible = [v for v in plan()["variants"]
                 if all(summary["tiles"][str(v)]["compiled"].values())
-                and max((row[3] for row in summary["tiles"][str(v)]["shared"] if row[0] == v),
-                        default=0) <= SMEM_LIMIT
+                and smem_within_limit(summary["tiles"][str(v)]["shared"], v)
                 and all(x <= PARITY_REL for x in summary["tiles"][str(v)]["parity"].values())
                 and summary["tiles"][str(v)]["deterministic"]]
     for rows in ROWS:
@@ -350,23 +359,25 @@ def run(args, out_dir) -> int:
                 else:
                     _rotated_eager(torch, qsa_tile_mod, caches, inp, variant, use_prefill)
                 torch.cuda.synchronize()
-        # the paired ABBA quartets: each block holds REPLAYS replays of one variant
+        # the paired ABBA quartets: every replay is bracketed by its own event pair, so
+        # each leg holds REPLAYS per-call times per quartet visit (runbook: events
+        # around every replay, every raw replay time kept)
         raw = {v: [] for v in eligible}
         for _quartet in range(QUARTETS[rows]):
             for leg in (8, 16, 16, 8):
                 if leg not in eligible:
                     continue
-                starts = torch.cuda.Event(enable_timing=True)
-                stops = torch.cuda.Event(enable_timing=True)
-                starts.record()
                 for _ in range(REPLAYS):
+                    starts = torch.cuda.Event(enable_timing=True)
+                    stops = torch.cuda.Event(enable_timing=True)
+                    starts.record()
                     if graphs[leg] is not None:
                         graphs[leg].replay()
                     else:
                         _rotated_eager(torch, qsa_tile_mod, caches, inp, leg, use_prefill)
-                stops.record()
-                torch.cuda.synchronize()
-                raw[leg].append(starts.elapsed_time(stops) * 1000.0 / ROTATION)
+                    stops.record()
+                    torch.cuda.synchronize()
+                    raw[leg].append(starts.elapsed_time(stops) * 1000.0 / ROTATION)
         times = {v: _block_medians(raw[v], QUARTETS[rows], REPLAYS) for v in eligible}
         if len(eligible) == 2:
             summary["ratios"][str(rows)] = paired_ratios(times[8], times[16])
@@ -405,9 +416,13 @@ def _rotated_eager(torch, qsa_tile_mod, caches, inp, variant, use_prefill):
 
 
 def _block_medians(raw_us, quartets, replays):
-    """One median per quartet block of `replays` replays."""
-    return [statistics.median(raw_us[i * replays:(i + 1) * replays])
-            for i in range(quartets) if raw_us[i * replays:(i + 1) * replays]]
+    """One median per ABBA quartet, over its two legs of `replays` replays each.
+
+    `raw_us` holds the per-call microseconds of one variant in quartet order, two
+    legs per quartet (the first and last visit of the ABBA order), so quartet i is
+    the slice [i * 2 * replays, (i + 1) * 2 * replays)."""
+    return [statistics.median(raw_us[i * 2 * replays:(i + 1) * 2 * replays])
+            for i in range(quartets) if raw_us[i * 2 * replays:(i + 1) * 2 * replays]]
 
 
 def _rel_of_row(bits_row, q64, k64, v64, g64, sel, ref):

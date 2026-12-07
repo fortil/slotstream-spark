@@ -39,10 +39,13 @@ real compile.
 
 ## Retries
 
-The Q7 tool refuses a warm cache and a non-empty `--out`. If a step aborts
-mid-window, delete `<window-dir>/q7/triton-cache` and `<window-dir>/q7/out/<cap-id>`
-before rerunning, so the compile phase starts cold and the outputs start empty; the
-battery cache only needs clearing when a kernel under test changed.
+The Q7 tool refuses a warm cache and a non-empty `--out`, and it needs the cache
+directory itself to exist and stay writable. If a step aborts mid-window, delete the
+contents of the cache, not the directory:
+`rm -rf <window-dir>/q7/triton-cache/* <window-dir>/q7/out/<cap-id>`, so the compile
+phase starts cold and the outputs start empty while
+`<window-dir>/q7/triton-cache` is still there for the tool to find; the battery cache
+only needs clearing when a kernel under test changed.
 
 ## Battery first
 

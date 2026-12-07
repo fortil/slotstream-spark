@@ -85,6 +85,24 @@ def test_vendored_attend_unchanged_path():
             assert not any("qsa_tile" in n for n in names), "module-level qsa_tile import"
 
 
+def test_ops_guard_checks_the_qsa_member_key():
+    """The plan's pin on `_ops`: the guard tests membership of the `qsa` key in `_MOD`,
+    not the dict's truthiness. A GDN-first call inserts `fla` into the same dict, so a
+    `not _MOD` guard would skip the QSA imports and the next HC or QSA call would
+    raise KeyError."""
+    f = _funcs(_tree("vendored.py"))["_ops"]
+    membership = [n for n in ast.walk(f) if isinstance(n, ast.If) and isinstance(n.test, ast.Compare)
+                  and isinstance(n.test.left, ast.Constant) and n.test.left.value == "qsa"
+                  and len(n.test.ops) == 1 and isinstance(n.test.ops[0], ast.NotIn)
+                  and len(n.test.comparators) == 1 and isinstance(n.test.comparators[0], ast.Name)
+                  and n.test.comparators[0].id == "_MOD"]
+    assert membership, "the _ops guard must be `'qsa' not in _MOD`"
+    truthy = [n for n in ast.walk(f) if isinstance(n, ast.If)
+              and isinstance(n.test, ast.UnaryOp) and isinstance(n.test.op, ast.Not)
+              and isinstance(n.test.operand, ast.Name) and n.test.operand.id == "_MOD"]
+    assert not truthy, "the _ops guard must not test the dict's truthiness"
+
+
 # --- (d) the launcher passes the vendored argument lists ------------------------------
 KERNELS = ("_qsa_sparse_paged_gqa_splitk_kernel", "_qsa_merge_splitk_kernel")
 
