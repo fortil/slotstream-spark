@@ -274,30 +274,50 @@ def twin_engine(art):
     return make_engine(art, bnp.TwinBackend(), pool=3, group=3)
 
 
-def _own_noise_limits(limits, logits, fp32_logits):
-    """The stub limits with the decisive set re-derived from the engine's own row noise.
+# Argmax binding of the twin and GPU tiers (plan D7, steps 6a, 6c and 9): ONE engine-independent
+# rule. The constant is frozen by this plan from the window-1 measurement record
+# (db/records/measurements/familias-qwen4-host-window1.md, the real bf16-vs-fp32 spread of the
+# tiny fixture); it is never derived from a run of the engine under test.
+FROZEN_SPREAD = 0.0088
 
-    The stub oracle rounds only the final arrays, so its noise (about 0.0017) is far under the
-    real bf16 spread (about 0.0088) and it declares near ties decisive: on the tiny fixture the
-    fp32 margin of position 4 is 0.0041, below that spread. The rule is the stub's own, a
-    position is decisive when its fp32 top-1 margin exceeds twice the largest |engine - fp32|
-    of its row, with the engine's real bf16 path in place of the stub's. Checkpoints, routing
-    and the strict tier keep the stub limits untouched."""
+
+def _thresholds(fp32_logits):
     fp = np.asarray(fp32_logits, dtype=np.float64)
-    noise = np.abs(np.asarray(logits, dtype=np.float64) - fp).max(axis=1)
+    return fp, 2.0 * FROZEN_SPREAD * np.abs(fp).max(axis=1)
+
+
+def _decisive_positions(fp32_logits):
+    """Decisive: the stub fp32 top-1 margin exceeds 2 * FROZEN_SPREAD * max|fp32 row|."""
+    fp, thr = _thresholds(fp32_logits)
     top2 = np.sort(fp, axis=1)
-    margin = top2[:, -1] - top2[:, -2]
-    decisive = [int(p) for p in np.nonzero(margin > 2.0 * noise)[0]]
-    return {**limits, "decisive_positions": decisive}
+    return [int(p) for p in np.nonzero(top2[:, -1] - top2[:, -2] > thr)[0]]
+
+
+def _bind_argmax(engine_top, fp32_logits):
+    """Exact on decisive positions (non-empty set); graded elsewhere: the engine token must be
+    one of the oracle candidates within the same threshold of the oracle top-1."""
+    fp, thr = _thresholds(fp32_logits)
+    engine_top = np.asarray(engine_top)
+    decisive = _decisive_positions(fp32_logits)
+    assert decisive, "no decisive position"
+    oracle_top = np.argmax(fp, axis=1)
+    for p in range(fp.shape[0]):
+        if p in decisive:
+            assert engine_top[p] == oracle_top[p], f"decisive position {p}"
+        else:
+            gap = fp[p, oracle_top[p]] - fp[p, engine_top[p]]
+            assert gap <= thr[p], f"non-decisive position {p}: gap {gap:.4f} over {thr[p]:.4f}"
+    return decisive
 
 
 def test_twin_teacher_forced_default_tier_passes_and_strict_fails(twin_engine, stub_pair):
     _, trace = twin_engine.prefill(MODEL_PROMPT, capture=True)
-    limits = _own_noise_limits(stub_pair["limits"], trace.logits, stub_pair["fp32"].logits)
-    assert len(limits["decisive_positions"]) >= len(MODEL_PROMPT) - 2, limits["decisive_positions"]
+    fp32 = stub_pair["fp32"].logits
+    decisive = _bind_argmax(np.argmax(trace.logits, axis=1), fp32)
+    assert decisive == _decisive_positions(fp32)
+    limits = {**stub_pair["limits"], "decisive_positions": decisive}
     report = qwen4_parity.compare(_trace_dict(trace), stub_pair["fp32"], limits)
     assert report["verdict"] == "PASS", report
-    assert report["argmax"] == 1.0
     strict = qwen4_parity.compare(_trace_dict(trace), stub_pair["fp32"], limits,
                                   strict_fp32=1e-4)
     assert strict["verdict"] == "FAIL" and strict["first_failure"] == "strict", strict
@@ -315,6 +335,8 @@ def test_twin_incremental_default_tier(art, twin_engine, tmp_path_factory):
     twin_engine.prefill(MODEL_PROMPT[:5])
     rows = [twin_engine.decode_step(t)[None, :] for t in MODEL_PROMPT[5:]]
     trace = {"logits": np.vstack(rows), "hidden": None, "mixer": None, "router": None}
+    decisive = _bind_argmax(np.argmax(trace["logits"], axis=1), dumps["fp32"].logits)
+    limits = {**limits, "decisive_positions": decisive}
     report = qwen4_parity.compare(trace, dumps["fp32"], limits)
     assert report["verdict"] == "PASS", report
 
@@ -323,8 +345,9 @@ def test_twin_decode_greedy_teacher_forced(art, twin_engine, tmp_path_factory):
     """`tokens[i]` is predicted at position `len(MODEL_PROMPT) - 1 + i`.
 
     The stub pair has `routing_bar == 1.0` and understated noise (the oracle copies the same
-    fp64 router into both dumps), so this binds argmax on the decisive generated positions and
-    does not claim to calibrate real bf16 accumulation."""
+    fp64 router into both dumps), so this binds argmax with the engine-independent rule
+    (exact on decisive generated positions, graded elsewhere) and does not claim to calibrate
+    real bf16 accumulation."""
     tokens, _ = twin_engine.generate(MODEL_PROMPT, 6, stop_ids=())
     assert len(tokens) == 6
     ids = MODEL_PROMPT + tokens[:-1]
@@ -334,12 +357,10 @@ def test_twin_decode_greedy_teacher_forced(art, twin_engine, tmp_path_factory):
     for dtype, name in (("bfloat16", "bf16"), ("float32", "fp32")):
         path = stub_dump(art, ids, root / name, dtype=dtype)
         dumps[name] = qwen4_parity.load_dump(path, spec, dtype=dtype, artifact_dir=art["dir"])
-    limits = qwen4_parity.derive_limits(dumps["bf16"], dumps["fp32"])
-    generated = [len(MODEL_PROMPT) - 1 + i for i in range(6)]
-    decisive = [p for p in limits["decisive_positions"] if p in generated]
-    assert decisive, "no generated position is decisive"
-    for p in decisive:
-        assert tokens[p - (len(MODEL_PROMPT) - 1)] == int(np.argmax(dumps["fp32"].logits[p]))
+    first = len(MODEL_PROMPT) - 1
+    oracle = dumps["fp32"].logits[first:first + 6]
+    assert oracle.shape[0] == 6
+    _bind_argmax(np.array(tokens), oracle)
 
 
 def test_twin_tile_sizes_give_bitwise_equal_logits(art):

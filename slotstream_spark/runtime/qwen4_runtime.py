@@ -153,13 +153,16 @@ class CountingLoader:
         self.counts = {"read_records": 0, "read_layer": 0, "read_chunk": 0,
                        "load_ngram_table": 0, "embedding_rows": 0}
         self.ids_per_call: list[int] = []
+        self.record_bytes_seen = 0
         self.embedding_row_count = 0
 
     def read_records(self, record_ids):
         ids = list(record_ids)
         self.counts["read_records"] += 1
         self.ids_per_call.append(len(ids))
-        return self._loader.read_records(ids)
+        rows = self._loader.read_records(ids)
+        self.record_bytes_seen += int(np.asarray(rows).nbytes)
+        return rows
 
     def read_layer(self, layer):
         self.counts["read_layer"] += 1
@@ -181,6 +184,7 @@ class CountingLoader:
 
     def summary(self) -> dict:
         return {"calls": dict(self.counts), "read_records_ids_per_call": list(self.ids_per_call),
+                "read_records_bytes": self.record_bytes_seen,
                 "embedding_row_count": self.embedding_row_count}
 
     def __getattr__(self, name):
@@ -212,9 +216,11 @@ class ExpertPool:
         self._evictions = 0
         self._record_reads = 0
         self._max_layer_resident = 0
+        self._max_call_experts = 0
 
     def ensure(self, layer: int, experts) -> dict:
         wanted = sorted({int(e) for e in experts})
+        self._max_call_experts = max(self._max_call_experts, len(wanted))
         if len(wanted) > self.group_experts:
             raise ValueError(f"{len(wanted)} distinct experts in one call, "
                              f"group_experts is {self.group_experts}")
@@ -241,6 +247,13 @@ class ExpertPool:
         resident = sum(1 for (l, _) in self._lru if l == layer)
         self._max_layer_resident = max(self._max_layer_resident, resident)
         return {e: self._lru[(layer, e)] for e in wanted}
+
+    def observed(self) -> dict:
+        """The per-layer distinct-expert evidence the judge checks against `group_experts`:
+        the most distinct experts any one layer call asked for, recorded before the bound is
+        enforced so that dropping the bound shows up here."""
+        return {"max_call_experts": self._max_call_experts, "group_experts": self.group_experts,
+                "records": self.records}
 
     def counters(self) -> dict:
         return {"hits": self._hits, "misses": self._misses, "evictions": self._evictions,

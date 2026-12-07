@@ -8,9 +8,13 @@ ledger and pool invariants. Per-layer `rel_l2`, `e_k <= L_k` and routing agreeme
 as INFO and never asserted: the stub limits come from an oracle that rounds only its final
 arrays, so they are a proxy that real bf16 accumulation does not follow.
 
-The decisive set uses the engine's own measured row noise (a position is decisive when the
-fp32 top-1 margin exceeds twice the largest |engine - fp32| of its row), the stub rule with
-the real bf16 path in place of the stub's, so a near tie cannot flip the verdict.
+The argmax bind is engine-independent (plan D7, steps 6a, 6c, 9): a position is decisive when
+the stub fp32 top-1 margin exceeds 2 * 0.0088 * max|fp32 row|, with 0.0088 frozen from the
+window-1 measurement record and never taken from a run of the engine under test. The engine
+must match the oracle argmax exactly on every decisive position (a non-empty set) and, on
+the others, must pick a candidate within the same threshold of the oracle top-1. By the
+triangle inequality a margin over twice the largest engine-vs-fp32 difference makes the argmax
+match a tautology, which is why the threshold cannot come from the engine.
 """
 import tomllib
 from pathlib import Path
@@ -157,24 +161,44 @@ def _engine(art, *, block_m=8):
                        block_m=block_m)
 
 
-def _decisive_by_own_noise(logits, fp32):
-    fp = np.asarray(fp32, dtype=np.float64)
-    noise = np.abs(np.asarray(logits, dtype=np.float64) - fp).max(axis=1)
+FROZEN_SPREAD = 0.0088  # window-1 measurement record, familias-qwen4-host-window1
+
+
+def _thresholds(fp32_logits):
+    fp = np.asarray(fp32_logits, dtype=np.float64)
+    return fp, 2.0 * FROZEN_SPREAD * np.abs(fp).max(axis=1)
+
+
+def _decisive_positions(fp32_logits):
+    fp, thr = _thresholds(fp32_logits)
     top2 = np.sort(fp, axis=1)
-    margin = top2[:, -1] - top2[:, -2]
-    return [int(p) for p in np.nonzero(margin > 2.0 * noise)[0]]
+    return [int(p) for p in np.nonzero(top2[:, -1] - top2[:, -2] > thr)[0]]
+
+
+def _bind_argmax(engine_top, fp32_logits):
+    """Exact on decisive positions (non-empty set); graded on the rest."""
+    fp, thr = _thresholds(fp32_logits)
+    engine_top = np.asarray(engine_top)
+    decisive = _decisive_positions(fp32_logits)
+    assert decisive, "no decisive position"
+    oracle_top = np.argmax(fp, axis=1)
+    for p in range(fp.shape[0]):
+        if p in decisive:
+            assert engine_top[p] == oracle_top[p], f"decisive position {p}"
+        else:
+            gap = fp[p, oracle_top[p]] - fp[p, engine_top[p]]
+            assert gap <= thr[p], f"non-decisive position {p}: gap {gap:.4f} over {thr[p]:.4f}"
+    return decisive
 
 
 def _bind(logits, fp32, *, top1=True):
     """The one binding policy."""
     logits = np.asarray(logits, dtype=np.float64)
     assert np.isfinite(logits).all()
-    decisive = _decisive_by_own_noise(logits, fp32)
-    assert decisive, "no decisive position"
     engine_top = np.argmax(logits, axis=1)
-    oracle_top = np.argmax(np.asarray(fp32), axis=1)
-    assert (engine_top[decisive] == oracle_top[decisive]).all()
+    _bind_argmax(engine_top, fp32)
     if top1:
+        oracle_top = np.argmax(np.asarray(fp32), axis=1)
         agreement = float(np.mean(engine_top == oracle_top))
         assert agreement >= TOP1_FLOOR, f"top-1 agreement {agreement:.3f} under {TOP1_FLOOR}"
 
@@ -223,10 +247,7 @@ def test_engine_tiny_greedy_teacher_forced(art, tmp_path_factory):
     first = len(MODEL_PROMPT) - 1
     oracle = fp32.logits[first:first + 6]
     assert oracle.shape[0] == 6
-    decisive = _decisive_by_own_noise(np.vstack(rows), oracle)
-    assert decisive, "no decisive generated position"
-    for i in decisive:
-        assert tokens[i] == int(np.argmax(oracle[i]))
+    _bind_argmax(np.array(tokens), oracle)
 
 
 def test_engine_reads_q7_constant(art, monkeypatch):

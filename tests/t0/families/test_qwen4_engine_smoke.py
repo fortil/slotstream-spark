@@ -302,6 +302,17 @@ def test_refusals_exit_two(art, chain, tmp_path_factory, capsys):
                              chain["root"] / "out" / "engine-m8.json",
                              **{**kw, "prompt": prompt_file})) == 2
     assert not (ctx["root"] / "out" / "engine-m8.json").exists()
+    # unreadable inputs are refusals, never a traceback with exit 1
+    bad_ids = ctx["root"] / "bad-ids.json"
+    bad_ids.write_text("[1, 2,")
+    assert _run(_engine_args(art, ctx["root"], 8, **{**kw, "prompt": bad_ids})) == 2
+    assert _run(_engine_args(art, ctx["root"], 8, "--teacher-from",
+                             ctx["root"] / "missing-teacher.json", **kw)) == 2
+    assert _run(["judge", "--out", ctx["root"] / "no-such-dir", "--arrays",
+                 ctx["root"] / "arrays"]) == 2
+    no_ref = _copy(chain, ctx["root"], "no-reference")
+    (no_ref / "out" / "reference.json").unlink()
+    assert _run(["judge", "--out", no_ref / "out", "--arrays", no_ref / "arrays"]) == 2
     capsys.readouterr()
 
 
@@ -563,3 +574,37 @@ def test_runbook_names_the_capture_pieces():
     assert "--spy-ops" in text
     assert "engine-battery.log" in text and "battery.log" in text
     assert "52,608,098,304" in text and "39,612" in text
+
+
+def _tamper_tile(chain, tmp_path, edit):
+    dest = _copy(chain, tmp_path)
+    path = dest / "out" / "engine-m8.json"
+    info = _json(path)
+    edit(info)
+    path.write_text(json.dumps(info))
+    assert _run(["judge", "--out", dest / "out", "--arrays", dest / "arrays"]) == 1
+    return _json(dest / "out" / "verdict.json")["first_failure"]
+
+
+def test_judge_ledger_bytes_follows_the_loader_side(chain, tmp_path):
+    def edit(info):
+        info["loader_calls"]["read_records_bytes"] += 1
+    assert "ledger_bytes" in _tamper_tile(chain, tmp_path, edit)
+
+
+def test_judge_pool_bound_follows_the_group_experts(chain, tmp_path):
+    def edit(info):
+        info["pool_observed"]["max_call_experts"] = info["pool_observed"]["group_experts"] + 1
+    assert "pool_bound" in _tamper_tile(chain, tmp_path, edit)
+
+
+def test_judge_finite_covers_the_teacher_forced_generation_arrays(chain, tmp_path):
+    dest = _copy(chain, tmp_path)
+    path = dest / "arrays" / "engine-m8.npz"
+    with np.load(path, allow_pickle=False) as z:
+        data = {k: z[k].copy() for k in z.files}
+    key = "tf_mixer"
+    data[key][0, 0] = np.nan
+    np.savez(path, **data)
+    assert _run(["judge", "--out", dest / "out", "--arrays", dest / "arrays"]) == 1
+    assert "finite" in _json(dest / "out" / "verdict.json")["first_failure"]

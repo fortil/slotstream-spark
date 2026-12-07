@@ -67,7 +67,10 @@ def smoke_prompt() -> list:
 def load_prompt(path):
     if path is None:
         return smoke_prompt()
-    ids = json.loads(Path(path).read_text())
+    try:
+        ids = json.loads(Path(path).read_text())
+    except (OSError, ValueError) as e:
+        raise Refused(f"--prompt-ids is unreadable: {e}") from e
     if not isinstance(ids, list) or not ids or not all(isinstance(t, int) for t in ids):
         raise Refused("--prompt-ids must hold a JSON list of ints")
     return ids
@@ -108,7 +111,11 @@ def discover_tiles(out, spec) -> list:
     """The `engine-m<N>.json` files of `out`, validated against the GQA group and ordered
     numerically. Under the real spec both Q7 variants must be present."""
     found = {}
-    for path in Path(out).iterdir():
+    try:
+        entries = list(Path(out).iterdir())
+    except OSError as e:
+        raise Refused(f"the output directory is unreadable: {e}") from e
+    for path in entries:
         match = TILE_FILE.match(path.name)
         if match:
             found[int(match.group(1))] = path
@@ -127,7 +134,10 @@ def discover_tiles(out, spec) -> list:
 
 
 def read_json(path):
-    return json.loads(Path(path).read_text())
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError) as e:
+        raise Refused(f"{Path(path).name} is unreadable: {e}") from e
 
 
 def write_json(path, obj) -> None:
@@ -307,7 +317,7 @@ def cmd_engine(args, spec, chunk_bytes, environ) -> int:
                  **{k: np.asarray(v, dtype=np.float32 if np.asarray(v).dtype.kind == "f"
                                   else np.asarray(v).dtype) for k, v in saved.items()})
         result = dict(base, status="ok", greedy=tokens, info=info,
-                      ledger=engine.ledger.to_json(), pool=engine.pool.counters(),
+                      ledger=engine.ledger.to_json(), pool=engine.pool.counters(), pool_observed=engine.pool.observed(),
                       loader_calls=counting.summary(), guard_events=guard.events,
                       budget=budget_for_capture(need), arrays=f"engine-m{n}.npz",
                       teacher_from=bool(teacher is not None))
@@ -422,7 +432,8 @@ def judge_tile(n, info, mine, ref_arrays, spec) -> dict:
     def check(name, ok, value=None):
         checks[name] = {"ok": bool(ok), "value": None if value is None else float(value)}
 
-    finite = all(np.isfinite(mine[k]).all() for k in ("tf_logits", "gen_logits", "tf_hidden"))
+    finite = all(np.isfinite(mine[k]).all() for k in ("tf_logits", "gen_logits", "tf_hidden", "tf_gen_logits", "tf_mixer")
+                  if k in mine)
     check("finite", finite)
     check("g0", info["greedy"][0] == int(np.argmax(mine["tf_logits"][-1])))
     ref_logits = ref_arrays["tile"]["logits"]
@@ -437,10 +448,15 @@ def judge_tile(n, info, mine, ref_arrays, spec) -> dict:
     ledger = info["ledger"]["entries"]
     reads = sum(e["record_reads"] for e in ledger)
     size = spec.expert_record.bytes_total
-    check("ledger_bytes", sum(e["record_bytes"] for e in ledger) == reads * size)
+    ledger_bytes = sum(e["record_bytes"] for e in ledger)
+    seen = info["loader_calls"].get("read_records_bytes")
+    check("ledger_bytes", seen is not None and ledger_bytes == seen and ledger_bytes == reads * size)
     cap = spec.num_layers * spec.top_k
     check("decode_reads", all(e["record_reads"] <= cap for e in ledger if e["kind"] == "decode"))
-    check("pool_bound", info["pool"]["max_layer_resident"] < spec.num_experts)
+    seen_pool = info.get("pool_observed") or {}
+    check("pool_bound", bool(seen_pool)
+          and seen_pool["max_call_experts"] <= seen_pool["group_experts"]
+          and info["pool"]["max_layer_resident"] <= seen_pool["records"] < spec.num_experts)
     calls = info["loader_calls"]
     check("no_bulk_reads", calls["calls"]["read_layer"] == 0 and calls["calls"]["read_chunk"] == 0)
     check("one_id_per_read", all(c == 1 for c in calls["read_records_ids_per_call"])
