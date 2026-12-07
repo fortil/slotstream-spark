@@ -162,6 +162,8 @@ run_step() {
   build_cmd "$step" "$@"
   start="$(date +%s)"
   set +e
+  # a container left by a killed chain or a reboot would make `podman run` fail on its name
+  podman rm -f "q4g-$step" >/dev/null 2>&1
   "${CMD[@]}" > "$CAP/$step.stdout.txt" 2> "$CAP/$step.stderr.txt"
   LAST_RC=$?
   set -e

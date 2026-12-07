@@ -114,8 +114,9 @@ def test_refusal_incremental_dump(root, art, spec, tmp_path):
 def test_live_control_consistency(root, art, spec):
     faithful, dumps = qwen4_goldens.discover_dumps(root, spec, artifact_dir=art["dir"],
                                                    ids=MODEL_PROMPT)
-    control = dumps["dump-bf16-swap-1"] if "dump-bf16-swap-1" in dumps else None
-    assert control is None  # the module root holds swaps 0 and 2; build the layer-1 one here
+    # the module root holds swaps 0 and 2; the layer-1 control is built below
+    assert list(dumps) == ["dump-bf16-faithful", "dump-bf16-swap-0", "dump-bf16-swap-2"]
+    assert [dumps[n].meta["control"]["layer"] for n in list(dumps)[1:]] == [0, 2]
     live_dir = Path(root).parent / "goldens-dumps-live"
     live_dir.mkdir(parents=True, exist_ok=True)
     stub_dump(art, MODEL_PROMPT, live_dir / "dump-bf16-faithful", dtype="bfloat16")

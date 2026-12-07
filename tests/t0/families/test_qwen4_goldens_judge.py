@@ -1,6 +1,7 @@
 """Judge, summary and output-writer tests of qwen4_goldens on the tiny fixture: every dump
 verdict branch (PASS, FAIL, INFO), the design gate, the first_failure order, strict JSON and
 SHA256SUMS. The engine traces come from the real `trace_dumps` path, read back from disk."""
+import dataclasses
 import hashlib
 import json
 import shutil
@@ -235,6 +236,51 @@ def test_a_kl_failure_is_named_and_argmax_never_fails(live, spec):
     assert v["tensors"]["logits"]["stats"]["kl_max"] > qwen4_goldens.KL_MAX_CEILING
 
 
+def test_a_swap_replay_that_leaks_outside_the_affected_rows_fails_isolation(live, spec):
+    faithful, dumps, traces, verdicts = live
+    name = "dump-bf16-swap-1"
+    layer = 1
+    clean = verdicts[name]["isolation"]
+    assert clean["pass"] is True and clean["router_equal"] is True
+    engine_affected = set(verdicts[name]["live"]["engine_affected"])
+    outside = [t for t in range(traces[name]["hidden"][layer].shape[0])
+               if t not in engine_affected]
+    assert outside and engine_affected
+    leaky = dict(traces[name])
+    hidden = np.array(traces[name]["hidden"], copy=True)
+    hidden[layer][outside[0]] *= 1.0 + 1e-9
+    leaky["hidden"] = hidden
+    consistency = qwen4_goldens.control_consistency(dumps[faithful], dumps[name])
+    v = qwen4_goldens.judge_dump(name, dumps[name], dumps[faithful], leaky,
+                                 traces[faithful], consistency, spec)
+    assert v["verdict"] == "FAIL" and v["first_failure"] == "isolation"
+    assert v["isolation"]["pass"] is False and v["isolation"]["router_equal"] is True
+    assert qwen4_goldens.ISOLATION_REL < v["isolation"]["max_rel"] < 1e-6
+
+
+def test_a_kl_only_failure_with_the_envelope_passing_is_named_logits_kl(live, spec):
+    faithful, dumps, traces, verdicts = live
+    vocab = dumps[faithful].logits.shape[1]
+    oracle_logits = np.full(dumps[faithful].logits.shape, 1000.0)
+    oracle_logits[0] = 0.0
+    oracle_logits[0, 0] = 10.0  # one peaked row: the engine flattens it, the others agree
+    oracle = dataclasses.replace(dumps[faithful], logits=oracle_logits.astype(np.float32))
+    broken = dict(traces[faithful])
+    logits = np.array(oracle_logits, copy=True)
+    logits[0] = 0.0
+    broken["logits"] = logits
+    v = qwen4_goldens.judge_dump(faithful, oracle, oracle, broken, traces[faithful], None, spec)
+    cp = v["tensors"]["logits"]
+    assert vocab > 2 and cp["pass"] is True and cp["replay_pass"] is None
+    assert cp["stats"]["kl_pass"] is False
+    assert cp["stats"]["kl_max"] > qwen4_goldens.KL_MAX_CEILING
+    assert v["tensors"]["hidden"]["first_failure"] is None
+    assert v["tensors"]["mixer"]["first_failure"] is None
+    assert v["tensors"]["router"]["verdict"] == "PASS"
+    assert v["verdict"] == "FAIL" and v["first_failure"] == "logits.kl"
+    assert v["tensors"]["logits"]["first_failure"] == "logits.kl"
+
+
 def test_an_unreachable_design_gate_turns_every_control_info(live, art, monkeypatch):
     faithful, dumps, traces, _ = live
     monkeypatch.setattr(qwen4_goldens, "SEP_S", 1e9)
@@ -287,3 +333,17 @@ def test_a_nan_or_a_residual_part_directory_is_refused(live, art, tmp_path):
     (tmp_path / "trace-dump-bf16-x.part").mkdir()
     with pytest.raises(qwen4_goldens.GoldensInputError, match=r"\.part"):
         qwen4_goldens.write_outputs(tmp_path, verdicts, summary)
+
+
+@pytest.mark.parametrize("leftover", ["verdict.json.part", "verdict-dump-bf16-x.json.part",
+                                      "SHA256SUMS.part", "sub/trace-x.part"])
+def test_any_residual_part_entry_is_refused_and_nothing_is_written(live, art, tmp_path,
+                                                                    leftover):
+    faithful, dumps, traces, verdicts = live
+    rc, summary = _summary(art, faithful, dumps, traces, verdicts)
+    path = tmp_path / leftover
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("orphan")
+    with pytest.raises(qwen4_goldens.GoldensInputError, match=r"\.part"):
+        qwen4_goldens.write_outputs(tmp_path, verdicts, summary)
+    assert not (tmp_path / "verdict.json").exists() and not (tmp_path / "SHA256SUMS").exists()

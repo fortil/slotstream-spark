@@ -125,7 +125,12 @@ FAKE_PODMAN = '''#!{python}
 import os, subprocess, sys
 args = sys.argv[1:]
 log = os.environ["FAKE_PODMAN_LOG"]
+stale_dir = os.environ.get("FAKE_PODMAN_STALE")
 if args[0] == "rm":
+    with open(log, "a") as f:
+        f.write("rm " + " ".join(args[1:]) + "\\n")
+    if stale_dir and os.path.exists(os.path.join(stale_dir, args[-1])):
+        os.remove(os.path.join(stale_dir, args[-1]))
     sys.exit(0)
 mounts, name, i = {{}}, None, 1
 while i < len(args):
@@ -138,6 +143,9 @@ while i < len(args):
     else:
         i += 1
 step = name[len("q4g-"):]
+if stale_dir and os.path.exists(os.path.join(stale_dir, name)):
+    sys.stderr.write("Error: the container name is already in use\\n")
+    sys.exit(125)
 with open(log, "a") as f:
     f.write(step + " " + " ".join(args) + "\\n")
 if os.environ.get("FAKE_PODMAN_FAIL") == step:
@@ -268,3 +276,22 @@ def test_real_mode_completes_aborts_resumes_and_catches_tampering(host):
     assert done.returncode == 3, done.stderr
     assert (host["root"] / "cap4" / "END").read_text().strip() == "status=host-check-failed"
     assert "MISMATCH" in (host["root"] / "cap4" / "host-check.txt").read_text()
+
+
+@needs_real
+def test_a_stale_container_of_a_killed_chain_is_removed_before_the_rerun(host):
+    stale = host["root"] / "stale"
+    stale.mkdir()
+    (stale / "q4g-trace-dump-bf16-faithful").write_text("left by a SIGKILL")
+    cap = host["root"] / "cap-stale"
+    done = _real(host, cap, FAKE_PODMAN_STALE=str(stale))
+    assert done.returncode == 0, done.stderr + (cap / "END").read_text()
+    assert not list(stale.iterdir())
+    assert "status=complete" in (cap / "END").read_text()
+    lines = host["log"].read_text().splitlines()
+    first_rm = lines.index("rm -f q4g-trace-dump-bf16-faithful")
+    first_run = next(i for i, l in enumerate(lines)
+                     if l.startswith("trace-dump-bf16-faithful "))
+    assert first_rm < first_run
+    for step in ("trace-dump-bf16-swap-0", "trace-dump-bf16-swap-1", "compare"):
+        assert f"rm -f q4g-{step}" in lines

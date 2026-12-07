@@ -531,7 +531,6 @@ def judge_dump(name, dump, faithful, trace, faithful_trace, consistency, spec) -
     hidden_verdict, hidden_first = _fold(hidden_cps, [f"hidden.{k}" for k in range(len(hidden_cps))])
     mixer_verdict = mixer_cp["verdict"]
     logits_envelope_fail = (not logits_cp["pass"]) or logits_cp["replay_pass"] is False
-    logits_verdict = logits_cp["verdict"]
 
     router_layers = []
     for l in range(spec.num_layers):
@@ -694,11 +693,14 @@ def write_outputs(out_dir, verdicts, summary) -> str:
     """Write `verdict-<dump>.json` for every dump, then `verdict.json` (each dump's file sha256
     under `dumps[name].verdict_sha256`), then `SHA256SUMS` (every file under `out_dir` but
     itself, sorted, computed before the manifest part file exists). Every object must be
-    strict JSON; a residual `trace-*.part` directory is refused. Returns the sha256 of
+    strict JSON; any residual `*.part` entry (file or directory, at any depth) is
+    refused. Returns the sha256 of
     `verdict.json`."""
     out_dir = Path(out_dir)
-    if any(out_dir.glob("trace-*.part")):
-        raise GoldensInputError("a trace-*.part directory is left under the output directory")
+    leftover = sorted(p.relative_to(out_dir).as_posix() for p in out_dir.rglob("*.part"))
+    if leftover:
+        raise GoldensInputError(f"a .part entry is left under the output directory: "
+                                f"{leftover[0]}")
     for name, verdict in verdicts.items():
         _strict(verdict, f"verdict {name}")
     summary = json.loads(json.dumps(summary))
