@@ -56,7 +56,7 @@ def _dev(a, dtype=None):
 
 
 def _rel2np(got, want):
-    return twin.rel_l2(got.detach().cpu().numpy(), np.asarray(want))
+    return twin.rel_l2(got.detach().cpu().float().numpy(), np.asarray(want))
 
 
 def _bits_np(t):
@@ -447,15 +447,15 @@ def _qsa_inputs(rows, pages=64, seed=500):
 
 
 def _sparse64_row(q_row, k64, v64, tokens):
-    """fp64 sparse attention of one query row: q [16, 256], k/v [2, S, 256] -> [16, 256]."""
+    """fp64 sparse attention of one query row: q [16, 256], k/v [S, 2, 256] (position first) -> [16, 256]."""
     out = np.empty((16, 256), dtype=np.float64)
     sel = np.asarray(tokens, dtype=np.int64)
     for h in range(2):
         heads = slice(h * 8, (h + 1) * 8)
-        sc = (q_row[heads] @ k64[h][sel].T) * (256 ** -0.5)
+        sc = (q_row[heads] @ k64[sel, h].T) * (256 ** -0.5)
         p = np.exp(sc - sc.max(axis=-1, keepdims=True))
         p /= p.sum(axis=-1, keepdims=True)
-        out[heads] = p @ v64[h][sel]
+        out[heads] = p @ v64[sel, h]
     return out
 
 
