@@ -17,6 +17,7 @@ import triton.language as tl
 
 from . import tuning
 from .gemv_affine import _note
+from .layout import spec_offsets as _spec_offsets
 
 HID, INTER, TOPK = 2560, 640, 10
 RECORD_BYTES = 2_764_800
@@ -152,25 +153,6 @@ def moe_decode(x, expert_ids, weights, layer: int, map_t, slot_ptr_t, h_buf, o_b
 # Every byte offset comes from the spec's ExpertRecordLayout (nine contiguous pieces), so the
 # kernels carry no hardcoded geometry. Scales and biases travel as bf16 halves packed two per
 # int32 word (the packer's canonical layout); the kernels address them as half-words.
-
-
-def _spec_offsets(spec) -> dict:
-    """Word offsets of every record piece plus the kernel geometry, straight from the spec."""
-    rec = spec.expert_record
-    word = lambda name, kind: rec.piece(name, kind)[0] // 4
-    return {
-        "record_words": rec.bytes_total // 4,
-        "up_words": word("up", "weight"),    # gate starts at word 0; up is the projection stride
-        "down_words": word("down", "weight"),
-        "sc": {"gate": word("gate", "scales"), "up": word("up", "scales"), "down": word("down", "scales")},
-        "bi": {"gate": word("gate", "biases"), "up": word("up", "biases"), "down": word("down", "biases")},
-        "ng": {"gate": spec.hidden_size // spec.group_size, "up": spec.hidden_size // spec.group_size,
-               "down": spec.moe_intermediate // spec.group_size},
-        "words_row": spec.hidden_size * 6 // 32,   # per-row packed words for gate/up (768)
-        "words_row_down": spec.moe_intermediate * 6 // 32,  # for down (320)
-        "rows_gate_up": spec.moe_intermediate,
-        "rows_down": spec.hidden_size,
-    }
 
 
 @triton.jit

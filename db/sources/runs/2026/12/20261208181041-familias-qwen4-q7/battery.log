@@ -1,0 +1,58 @@
+health: mem_avail_mib=87337 cpu_c=42.9 gpu_c=42.0 gtt_used_mib=35894 load1=1.00
+.................................ss.............s                        [100%]
+==================================== PASSES ====================================
+__________________________ test_qsa_tile_both_block_m __________________________
+----------------------------- Captured stdout call -----------------------------
+qsa tile M8 vs M16 relative L2: 0.000000
+=========================== short test summary info ============================
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape0]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape1]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape2]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape3]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape4]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape5]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape6]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape7]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv8_qwen4_classes[shape8]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv_dense_qwen4_classes[shape0]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv_dense_qwen4_classes[shape1]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv_dense_qwen4_classes[shape2]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv_dense_qwen4_classes[shape3]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemv_dense_qwen4_classes[shape4]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape0-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape1-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape2-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape3-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape4-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape5-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape6-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape7-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape8-affine]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape9-bf16]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape10-bf16]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape11-bf16]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape12-bf16]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gemm_qwen4_classes[shape13-bf16]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_linear_sends_8bit_to_gemm_in_prefill
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_routed_decode_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_routed_prefill_qwen4[64]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_routed_prefill_qwen4[300]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_ple_rows6_synthetic
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_norms_qwen4_classes[8192-2048_0]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_norms_qwen4_classes[256-None]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_norms_qwen4_classes[128-None]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_norms_qwen4_classes[8192-2048_1]
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_hc_mix_raw_norm_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_hc_residual_norm_raw_norm_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_route_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_shared_expert_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_ple_embedding_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_qsa_tile_both_block_m
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_qsa_store_raw_norms_qwen4
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_qwen4_adapter_qsa_path
+PASSED tests/t0/families/test_qwen4_kernels_gpu.py::test_gdn_qwen4_heads
+SKIPPED [1] tests/t0/families/test_qwen4_kernels_gpu.py:287: SLOTSTREAM_QWEN4_ARTIFACT is not set
+SKIPPED [1] tests/t0/families/test_qwen4_kernels_gpu.py:304: SLOTSTREAM_Q4_BIG_TABLE is not set
+SKIPPED [1] tests/t0/families/test_qwen4_kernels_gpu.py:666: SLOTSTREAM_QWEN4_ARTIFACT is not set
+46 passed, 3 skipped in 771.57s (0:12:51)
+health: mem_avail_mib=87356 cpu_c=54.8 gpu_c=47.0 gtt_used_mib=35894 load1=1.64

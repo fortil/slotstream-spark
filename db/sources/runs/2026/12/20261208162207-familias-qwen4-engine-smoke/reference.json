@@ -1,0 +1,75 @@
+{
+ "status": "ok",
+ "sequences": {
+  "reference.npz": [
+   32,
+   2716,
+   11316,
+   364,
+   279,
+   4560,
+   15728,
+   1228,
+   25,
+   279,
+   7993,
+   7338,
+   383,
+   279,
+   5344,
+   321,
+   6749,
+   680,
+   13,
+   271,
+   760,
+   4560,
+   369,
+   264,
+   4145,
+   799
+  ]
+ },
+ "tile_arrays": {
+  "8": "reference.npz",
+  "16": "reference.npz"
+ },
+ "guard_events": [
+  {
+   "stage": "preflight",
+   "free_bytes": 91474374656,
+   "gtt_mib": 35894,
+   "ok": true
+  },
+  {
+   "stage": "open",
+   "free_bytes": 91473858560,
+   "gtt_mib": 35894,
+   "ok": true
+  },
+  {
+   "stage": "reference@8",
+   "free_bytes": 89359716352,
+   "gtt_mib": 35894,
+   "ok": true
+  },
+  {
+   "stage": "reference@16",
+   "free_bytes": 89359454208,
+   "gtt_mib": 35894,
+   "ok": true
+  },
+  {
+   "stage": "reference@24",
+   "free_bytes": 89220149248,
+   "gtt_mib": 35894,
+   "ok": true
+  },
+  {
+   "stage": "reference@26",
+   "free_bytes": 89470246912,
+   "gtt_mib": 35894,
+   "ok": true
+  }
+ ]
+}
