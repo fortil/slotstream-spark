@@ -552,7 +552,7 @@ def test_qsa_store_raw_norms_qwen4():
     got_ik = twin.bf16_to_f32(_bits_np(cache.comp[comp_slots // 64, comp_slots % 64, 0])).astype(np.float64)
     want_ik = np.stack([ref.compress_group_key(
         twin.bf16_to_f32(d["ik"][4 * g:4 * g + 4]).astype(np.float64), ref.fold_norm(d["ik_norm"]),
-        1e-6, cos[4 * g:4 * g + 1], sin[4 * g:4 * g + 1]) for g in range(4)])
+        1e-6, cos[4 * g], sin[4 * g]) for g in range(4)])
     assert twin.rel_l2(got_ik, want_ik) <= REL_L2_MAX
     # control: the folded convention applied to raw weights is wrong by construction,
     # on all four arguments (q and k of the main cache, iq and ik of the compressed cache)
@@ -656,7 +656,7 @@ def test_gdn_qwen4_heads():
             _dev(v_bits[:, i:i + 1]).view(torch.bfloat16), _dev(g[:, i:i + 1]),
             _dev(beta[:, i:i + 1]), state_seq)
         acc.append(o_i[0, 0])
-    assert _rel2np(o_pre[0], torch.stack(acc).detach().cpu().numpy()) <= REL_L2_MAX
+    assert _rel2np(o_pre[0], torch.stack(acc).detach().cpu().float().numpy()) <= REL_L2_MAX
 
 
 # --- the real artifact ---------------------------------------------------------------------------
