@@ -1,0 +1,6 @@
+stamp=20261208T160916
+image=docker.io/kyuz0/amd-strix-halo-comfyui@sha256:384aa1fecef6a841832e0d5552949977330308d8c25e212a94f5e8dfcc061cae
+step_timeout_s=1800
+dump_order=dump-bf16-faithful dump-bf16-swap-0 dump-bf16-swap-20 dump-bf16-swap-39
+chain=bash tools/amd/goldens_chain.sh <tree> <pydeps> <artifact-dir> <dumps-dir> <out-dir> <cap-dir>
+ids=tools/amd/qwen4_dr2_ids.json

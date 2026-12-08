@@ -1,0 +1,4 @@
+sha256sum -c over every output file
+ok
+verdict sha256 ok
+summary shape ok

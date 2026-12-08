@@ -1,0 +1,10 @@
+[goldens] pinned forwards for 4 of 4 dumps
+[goldens] trace pinned-dump-bf16-faithful: forward 26.1 s, peak 3147 MiB
+[goldens] trace pinned-dump-bf16-swap-0: forward 25.0 s, peak 3178 MiB
+[goldens] trace pinned-dump-bf16-swap-20: forward 24.8 s, peak 3178 MiB
+[goldens] trace pinned-dump-bf16-swap-39: forward 25.1 s, peak 3220 MiB
+[goldens] read 4 free and 4 pinned traces; judging
+[goldens] dump-bf16-faithful: PASS
+[goldens] dump-bf16-swap-0: PASS
+[goldens] dump-bf16-swap-20: INFO
+[goldens] dump-bf16-swap-39: INFO

@@ -4,6 +4,7 @@ the tiny state order, raw norms, gate-before-up and the swap.
 The real-scale checks run against the vendored metadata only: config.json text_config and
 tensors.csv. The tiny-scale checks run against the step 1 fixture through the adapter.
 """
+import collections
 import json
 import subprocess
 import sys
@@ -231,9 +232,23 @@ def test_iter_oracle_state_pieces_match_the_aggregate(art):
     try:
         agg = dict(iter_oracle_state(weights))
         pieces = list(iter_oracle_state_pieces(weights))
-        assert [name for name, _, _ in pieces] == [n for n, _ in iter_oracle_state(weights)]
+        names = [name for name, _, _ in pieces]
+        # Same name set, but neither the same sequence nor the same counts: the
+        # pieces generator yields gate_up and down once per expert (interleaved
+        # gu_e0, dn_e0, gu_e1, ... by design, so the dump consumer copies each
+        # expert slice as it arrives), while the aggregate yields each name once
+        # per layer with the expert rows stacked.
+        assert set(names) == {n for n, _ in iter_oracle_state(weights)}
+        counts = collections.Counter(names)
+        expert_names = set()
+        for layer in range(spec.num_layers):
+            g, d = qwen4_artifact.expert_source_names(spec, layer)
+            expert_names.update((oracle_name(g), oracle_name(d)))
+        assert all(counts[n] == (spec.num_experts if n in expert_names else 1) for n in counts)
         experts = qwen4_artifact.expert_source_names(spec, 1)
         gu_name, dn_name = oracle_name(experts[0]), oracle_name(experts[1])
+        layer_seq = [n for n in names if n in (gu_name, dn_name)]
+        assert layer_seq == [gu_name, dn_name] * spec.num_experts
         gu = [a for n, e, a in pieces if n == gu_name]
         dn = [a for n, e, a in pieces if n == dn_name]
         assert [e for n, e, _ in pieces if n == gu_name] == list(range(spec.num_experts))

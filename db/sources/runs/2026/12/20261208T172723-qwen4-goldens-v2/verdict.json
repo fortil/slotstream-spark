@@ -1,0 +1,423 @@
+{
+ "format": "qwen4-goldens-summary-v2",
+ "rule": "parity31-real-v2",
+ "constants": {
+  "rule": "parity31-real-v2",
+  "margin": 0.01,
+  "factor": 2.0,
+  "alpha": 2.0,
+  "sigma1": 0.01144218405171329,
+  "cap": 0.4766341255347895,
+  "router_cap": 0.27842105263157896,
+  "kl_max_ceiling": 1.5,
+  "sep_s": 4.0,
+  "sep_l": 2.0,
+  "isolation_rel": 1e-12
+ },
+ "verdict": "PASS",
+ "rc": 0,
+ "exit_code": 0,
+ "first_failure": null,
+ "design_gate": {
+  "pass": true,
+  "separable": [
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.0",
+    "token": 5,
+    "c": 0.05734345723831234,
+    "s": 0.00635545813560749,
+    "L": 0.02271091627121498
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.1",
+    "token": 5,
+    "c": 0.06211813906947706,
+    "s": 0.006808151390356462,
+    "L": 0.023616302780712924
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.2",
+    "token": 5,
+    "c": 0.06406558070192754,
+    "s": 0.00729954906455316,
+    "L": 0.024599098129106323
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.3",
+    "token": 5,
+    "c": 0.07788511986635298,
+    "s": 0.008268287635738005,
+    "L": 0.026536575271476008
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.4",
+    "token": 5,
+    "c": 0.11359236989361249,
+    "s": 0.01606566392508873,
+    "L": 0.04213132785017746
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.5",
+    "token": 5,
+    "c": 0.15147625925239894,
+    "s": 0.018070417918672168,
+    "L": 0.04614083583734434
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.6",
+    "token": 5,
+    "c": 0.1540741303249489,
+    "s": 0.01783660447198995,
+    "L": 0.0456732089439799
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.7",
+    "token": 5,
+    "c": 0.1572716630215886,
+    "s": 0.017803936462886808,
+    "L": 0.04560787292577362
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.8",
+    "token": 5,
+    "c": 0.16072829888209492,
+    "s": 0.017743177204074694,
+    "L": 0.04548635440814939
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.9",
+    "token": 7,
+    "c": 0.18459580412199345,
+    "s": 0.011736526128810331,
+    "L": 0.033473052257620664
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.10",
+    "token": 7,
+    "c": 0.22687270248052566,
+    "s": 0.012114841739133637,
+    "L": 0.03422968347826728
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.11",
+    "token": 7,
+    "c": 0.24140697314942303,
+    "s": 0.014313613312069772,
+    "L": 0.038627226624139546
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.12",
+    "token": 7,
+    "c": 0.29367021244570873,
+    "s": 0.01504833652945634,
+    "L": 0.04009667305891268
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.13",
+    "token": 7,
+    "c": 0.31543407205067014,
+    "s": 0.016437776211114093,
+    "L": 0.04287555242222819
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.14",
+    "token": 7,
+    "c": 0.2631185099195196,
+    "s": 0.014050811874073433,
+    "L": 0.038101623748146865
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.15",
+    "token": 7,
+    "c": 0.27834175151337415,
+    "s": 0.01495651669500296,
+    "L": 0.03991303339000592
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.16",
+    "token": 7,
+    "c": 0.2827128106269258,
+    "s": 0.015204575162323975,
+    "L": 0.04040915032464795
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.17",
+    "token": 7,
+    "c": 0.29043037596087296,
+    "s": 0.01668799886807674,
+    "L": 0.043375997736153485
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.18",
+    "token": 7,
+    "c": 0.26627365193510577,
+    "s": 0.015414372195300848,
+    "L": 0.0408287443906017
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.19",
+    "token": 7,
+    "c": 0.27432696218341485,
+    "s": 0.01565572519675231,
+    "L": 0.041311450393504624
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.20",
+    "token": 7,
+    "c": 0.28619796630383243,
+    "s": 0.01583654910398998,
+    "L": 0.041673098207979965
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.21",
+    "token": 7,
+    "c": 0.3052970413456543,
+    "s": 0.016353885218874417,
+    "L": 0.042707770437748836
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.22",
+    "token": 7,
+    "c": 0.2733433696073296,
+    "s": 0.01757366460633121,
+    "L": 0.04514732921266242
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.23",
+    "token": 7,
+    "c": 0.3165822229774848,
+    "s": 0.018473580858761423,
+    "L": 0.04694716171752285
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.24",
+    "token": 7,
+    "c": 0.3246882106117492,
+    "s": 0.018477006892277197,
+    "L": 0.046954013784554396
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.25",
+    "token": 7,
+    "c": 0.2675466157030263,
+    "s": 0.015502941641113483,
+    "L": 0.041005883282226964
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.26",
+    "token": 4,
+    "c": 0.2702737344293804,
+    "s": 0.020120458694878374,
+    "L": 0.05024091738975675
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.27",
+    "token": 7,
+    "c": 0.27421007285105387,
+    "s": 0.015814788060896232,
+    "L": 0.041629576121792466
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.28",
+    "token": 4,
+    "c": 0.2826318153726336,
+    "s": 0.020769473069383627,
+    "L": 0.05153894613876726
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.29",
+    "token": 4,
+    "c": 0.27027598970774624,
+    "s": 0.01968514676489472,
+    "L": 0.049370293529789444
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.30",
+    "token": 4,
+    "c": 0.27111799920988194,
+    "s": 0.019788274243747142,
+    "L": 0.049576548487494286
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.31",
+    "token": 4,
+    "c": 0.27656392948224384,
+    "s": 0.02021938961253824,
+    "L": 0.05043877922507648
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.32",
+    "token": 4,
+    "c": 0.2784763438524997,
+    "s": 0.020356983707689333,
+    "L": 0.05071396741537867
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.33",
+    "token": 4,
+    "c": 0.24032649281002355,
+    "s": 0.01778604745023825,
+    "L": 0.0455720949004765
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.34",
+    "token": 4,
+    "c": 0.2416224220214124,
+    "s": 0.018023096713346447,
+    "L": 0.046046193426692895
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.35",
+    "token": 4,
+    "c": 0.2493933609168203,
+    "s": 0.018265364831465652,
+    "L": 0.04653072966293131
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.36",
+    "token": 7,
+    "c": 0.2555362791309818,
+    "s": 0.015007653218289055,
+    "L": 0.04001530643657811
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.37",
+    "token": 7,
+    "c": 0.2543287298095133,
+    "s": 0.015093039139024347,
+    "L": 0.040186078278048695
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.38",
+    "token": 7,
+    "c": 0.2549605944070496,
+    "s": 0.015271955448512026,
+    "L": 0.040543910897024055
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "hidden.39",
+    "token": 7,
+    "c": 0.252138078707209,
+    "s": 0.01511846026306382,
+    "L": 0.04023692052612764
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "mixer",
+    "token": 4,
+    "c": 0.3197694924517221,
+    "s": 0.0184632941407875,
+    "L": 0.046926588281575005
+   },
+   {
+    "dump": "dump-bf16-swap-0",
+    "checkpoint": "logits",
+    "token": 7,
+    "c": 0.31694091365958876,
+    "s": 0.01214074326846022,
+    "L": 0.03428148653692044
+   }
+  ]
+ },
+ "dumps": {
+  "dump-bf16-faithful": {
+   "role": "faithful",
+   "verdict": "PASS",
+   "first_failure": null,
+   "verdict_sha256": "0f7ced89b15d16a7b34a756422b9febfdb7b782f687c372824963eee18fdb4b1"
+  },
+  "dump-bf16-swap-0": {
+   "role": "control",
+   "verdict": "PASS",
+   "first_failure": null,
+   "verdict_sha256": "d8f04ce37ebe9ac3df213d30a2f8cf06f8cf6c47f78c3b206402edec946e445d"
+  },
+  "dump-bf16-swap-20": {
+   "role": "control",
+   "verdict": "INFO",
+   "first_failure": null,
+   "verdict_sha256": "7017926289ae30be62765915facc04dc0d22842e59b3c2a4c1b7221c0505c383"
+  },
+  "dump-bf16-swap-39": {
+   "role": "control",
+   "verdict": "INFO",
+   "first_failure": null,
+   "verdict_sha256": "f9db44a89fe8f5d31bf477ee95227259fbe0b299c3c92af836fca5d6b37e83a6"
+  }
+ },
+ "faithful": "dump-bf16-faithful",
+ "ids": [
+  151643,
+  104937,
+  81542,
+  90381,
+  15437,
+  26569,
+  99216,
+  42109
+ ],
+ "artifact_manifest_sha256": "e400654b10b868f6b8398e567613420fd975b68c407cc78aeade5558545d29ca",
+ "traces": {
+  "dump-bf16-faithful": "e82547de9fc8e6cd75956d1949b7bae4472c1fb7cd2b2ecaf2c5bdddcb6452eb",
+  "dump-bf16-swap-0": "e7b4116a4cacb28088289b2b16c59c7c949ae5c1642f6b53c5522cdf901384b7",
+  "dump-bf16-swap-20": "0ea56f4c9054910f0743c5c7a0924816338169cf93664fa617df642380fdc367",
+  "dump-bf16-swap-39": "5e78358b4b89010d129a4e4328bde8497023e969514acf45b495400748b7ba5a"
+ },
+ "pinned_traces": {
+  "dump-bf16-faithful": "7a375a68cfd613d0647c92955aa6b96603c43e381f5c64d0731c164fa465bbaa",
+  "dump-bf16-swap-0": "38e680e066f817ec8881856993f07f6482ff31c6762ab33546cb3181b3e0020d",
+  "dump-bf16-swap-20": "8372afc45ef636ff792c41f6bf07af68f542bac191e18f4a29b0347b66b02880",
+  "dump-bf16-swap-39": "03c78a2d3f51bfb17d2783c8226fc293907e31eb046b17162802aae21d56a9d4"
+ },
+ "free_trace_source": {
+  "dump-bf16-faithful": "reused-v1",
+  "dump-bf16-swap-0": "reused-v1",
+  "dump-bf16-swap-20": "reused-v1",
+  "dump-bf16-swap-39": "reused-v1"
+ },
+ "torch_blocked": true,
+ "torch_imported": false,
+ "numpy": "2.5.5",
+ "python": "3.13.14",
+ "wall_s": 152.041
+}

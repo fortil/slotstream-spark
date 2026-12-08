@@ -1,0 +1,5 @@
+trace-dump-bf16-faithful rc=0 wall_s=1
+trace-dump-bf16-swap-0 rc=0 wall_s=0
+trace-dump-bf16-swap-20 rc=0 wall_s=0
+trace-dump-bf16-swap-39 rc=0 wall_s=1
+compare rc=0 wall_s=152
