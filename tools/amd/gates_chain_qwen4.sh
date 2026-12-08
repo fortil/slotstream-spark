@@ -132,7 +132,7 @@ set_step() {
       PYARGV=(-m pytest -q -rA tests/t0/families/test_qwen4_gates_gpu.py) ;;
     oracle-deps)
       GATE=memory
-      PYARGV=(-m pip install --no-deps --target "$VOL/oracle-pydeps" transformers==5.26.0) ;;
+      PYARGV=(-m pip install --target "$VOL/oracle-pydeps" transformers==5.26.0) ;;
     battery-oracle)
       GATE=memory
       ORACLE=1
