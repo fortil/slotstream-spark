@@ -416,15 +416,20 @@ class NeighborGuard(pack_qwen4.MemoryGuard):
     def __init__(self, meminfo_path, floor: int = pack_qwen4.DM12_FLOOR_BYTES,
                  budget: int = pack_qwen4.PACK_BUDGET_BYTES, *, drm_root=DRM_ROOT,
                  baseline_mib: int = NEIGHBOR_BASELINE_GTT_MIB,
-                 slack_mib: int = NEIGHBOR_SLACK_MIB):
+                 slack_mib: int = NEIGHBOR_SLACK_MIB, own_device_mib: int = 0):
         super().__init__(meminfo_path, floor, budget)
         self.drm_root = drm_root
         self.baseline_mib = baseline_mib
         self.slack_mib = slack_mib
+        # The engine's own device-side footprint (table, residents, caches,
+        # states, pool) lives in the same GTT accounting the neighbor uses, so
+        # the limit covers baseline + slack + this declared footprint. The Q7
+        # tool keeps the default 0: its workload holds no engine table.
+        self.own_device_mib = own_device_mib
 
     @property
     def gtt_limit_mib(self) -> int:
-        return self.baseline_mib + self.slack_mib
+        return self.baseline_mib + self.slack_mib + self.own_device_mib
 
     def preflight(self) -> int:
         free = pack_qwen4.read_mem_available(self.meminfo_path)
@@ -459,6 +464,9 @@ class NeighborGuard(pack_qwen4.MemoryGuard):
 
 
 def engine_guard(meminfo_path, need: dict, *, drm_root=DRM_ROOT) -> NeighborGuard:
-    """The engine's guard: floor `DM12_FLOOR_BYTES`, budget the declared peak."""
+    """The engine's guard: floor `DM12_FLOOR_BYTES`, budget the declared peak, and a GTT
+    limit that covers the engine's own declared device footprint on top of the neighbor."""
+    own = (need["table"] + need["residents"] + need["pool"] + need["caches"]
+           + need["states"]) >> 20
     return NeighborGuard(meminfo_path, pack_qwen4.DM12_FLOOR_BYTES, need["peak_bytes"],
-                         drm_root=drm_root)
+                         drm_root=drm_root, own_device_mib=own)

@@ -137,7 +137,7 @@ def test_plan_prints_the_declared_budget(capsys):
     assert plan["q7_variants"] == [8, 16]
     assert plan["top1_min"] == 0.85
     assert 16 <= plan["prompt"]["count"] <= 24
-    assert plan["neighbor_gtt_limit_mib"] == 39_612
+    assert plan["neighbor_gtt_limit_mib"] == 59_910  # baseline + slack + own device
 
 
 # --- (b) the twin rehearsal ----------------------------------------------------------------------
@@ -248,7 +248,7 @@ def test_guard_refusals_write_verdict_75(art, chain, tmp_path_factory):
                              prompt=low["prompt"])) == 75
     assert _json(low["root"] / "out" / "verdict.json")["rc"] == 75
     over = _setup(tmp_path_factory, "guard-gtt")
-    over["drm"] = _drm(over["root"], rt.NEIGHBOR_BASELINE_GTT_MIB + rt.NEIGHBOR_SLACK_MIB + 1, "over")
+    over["drm"] = _drm(over["root"], rt.NEIGHBOR_BASELINE_GTT_MIB + rt.NEIGHBOR_SLACK_MIB + 1_000_000, "over")
     assert _run(_engine_args(art, over["root"], 8, mem=over["mem"], drm=over["drm"],
                              prompt=over["prompt"])) == 75
     assert _json(over["root"] / "out" / "verdict.json")["rc"] == 75

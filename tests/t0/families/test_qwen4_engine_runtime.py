@@ -337,6 +337,24 @@ def test_neighbor_gtt_guard(tmp_path):
     assert missing.preflight() > 0
 
 
+def test_engine_guard_covers_own_device_gtt(tmp_path):
+    need = rt.need_bytes(QWEN4, window=32768, pool_records=128, prefill_chunk=256)
+    own = (need["table"] + need["residents"] + need["pool"] + need["caches"]
+           + need["states"]) >> 20
+    drm = _drm(tmp_path / "cool", rt.NEIGHBOR_BASELINE_GTT_MIB + rt.NEIGHBOR_SLACK_MIB + 100)
+    guard = rt.engine_guard(_meminfo(tmp_path, 200 << 30), need, drm_root=drm)
+    assert guard.gtt_limit_mib == rt.NEIGHBOR_BASELINE_GTT_MIB + rt.NEIGHBOR_SLACK_MIB + own
+    # between the neighbor-only limit and the own-footprint limit the run proceeds:
+    # the engine's own table lives in this accounting and must not trip the guard.
+    guard.preflight()
+    guard.checkpoint("table")
+    hot = rt.engine_guard(_meminfo(tmp_path, 200 << 30), need,
+                          drm_root=_drm(tmp_path / "hot", guard.gtt_limit_mib + 1))
+    with pytest.raises(pack_qwen4.PackRefused) as e:
+        hot.preflight()
+    assert e.value.exit_code == 75
+
+
 def test_resident_name_equals_weights_name():
     weights = Qwen4RefWeights.__new__(Qwen4RefWeights)
     for layer, suffix in ((None, "embed_tokens.weight"), (3, "self_attn.q_proj.weight"),

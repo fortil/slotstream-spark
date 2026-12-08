@@ -181,7 +181,11 @@ def cmd_plan(args, spec, chunk_bytes) -> int:
     ids = smoke_prompt()
     plan = {"budget": need,
             "guard_min_mem_available": pack_qwen4.DM12_FLOOR_BYTES + need["peak_bytes"],
-            "neighbor_gtt_limit_mib": rt.NEIGHBOR_BASELINE_GTT_MIB + rt.NEIGHBOR_SLACK_MIB,
+            "own_device_gtt_mib": (need["table"] + need["residents"] + need["pool"]
+                                   + need["caches"] + need["states"]) >> 20,
+            "neighbor_gtt_limit_mib": (rt.NEIGHBOR_BASELINE_GTT_MIB + rt.NEIGHBOR_SLACK_MIB
+                                       + ((need["table"] + need["residents"] + need["pool"]
+                                           + need["caches"] + need["states"]) >> 20)),
             "q7_variants": list(layout.q7_variants(spec)),
             "top1_min": TOP1_MIN,
             "new_tokens": NEW_TOKENS, "pool_records": POOL_RECORDS,
@@ -377,6 +381,7 @@ def cmd_reference(args, spec, chunk_bytes, environ) -> int:
         raise Refused("the ok tiles were run over different prompts")
     arrays.mkdir(parents=True, exist_ok=True)
     guard = rt.NeighborGuard(args.meminfo, pack_qwen4.DM12_FLOOR_BYTES, REFERENCE_BUDGET_BYTES,
+                             own_device_mib=0,
                              drm_root=args.drm_root)
     missing = object()
     saved_torch = sys.modules.get("torch", missing)
