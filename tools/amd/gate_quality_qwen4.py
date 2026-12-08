@@ -15,6 +15,7 @@ only inside the torch path.
 """
 import argparse
 import hashlib
+import os
 import json
 import math
 import random
@@ -184,7 +185,7 @@ def cmd_corpus(args, spec, rows_pin, counts, code_source) -> int:
         "code": {"rows_sha256": _sha_json(code_pairs), "ids_sha256": ppl_wikitext.ids_sha256(code_ids),
                  "tokens_total": len(code_ids), "windows_available": len(code_ids) // WINDOW_TOKENS,
                  "windows_scored": n_code, "seed": CODE_SEED, "kinds": by_kind,
-                 "roots": len(args.code_root)}})
+                 "roots": [os.path.basename(r) for r in args.code_root]}})
     print(json.dumps({"status": "ok", "sequences": len(seqs), "sha256": sha}))
     return RC_OK
 

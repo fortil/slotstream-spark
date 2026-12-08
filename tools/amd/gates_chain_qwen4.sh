@@ -264,10 +264,6 @@ put() {  # put SRC DEST_DIR [NAME]: copy one file into a capture, refuse when it
   [ -f "$1" ] || fail_assembly "$1"
   cp "$1" "$2/${3:-$(basename "$1")}"
 }
-put_dir() {  # put_dir SRC_DIR DEST_DIR: copy the json files of a folder
-  [ -d "$1" ] || fail_assembly "$1"
-  cp "$1"/*.json "$2/"
-}
 sha12() { jq -r '.sha256[0:12]' "$1"; }
 
 QD="$CAP_ROOT/$STAMP-familias-qwen4-gate-quality"

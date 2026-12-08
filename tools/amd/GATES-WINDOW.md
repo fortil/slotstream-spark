@@ -110,13 +110,13 @@ Window B is the CPU generation and the judges: `bash tools/amd/gates_chain_qwen4
 
 ## Exit codes
 
-The tools use 0 ok or PASS, 1 FAIL or an unexpected error, 2 an input, stack or environment refusal, 75 the memory guard refused, and 76 the guard cut a run in flight (a verdict.json with that code is written). Code 3 is not used.
+The tools use 0 ok or PASS, 1 FAIL or an unexpected error, 2 an input, stack or environment refusal, 75 the memory guard refused, and 76 the guard cut a run in flight (a verdict.json with that code is written). The chain itself exits 3 only when the capture assembly finds a file missing, and the runbook's Exit codes section must stay in sync with that behavior.
 
 The chain exits 2 when it refuses before any container. Otherwise it exits 0 when the three verdicts are PASS, 1 when any is FAIL, or the code of the step that aborted. The judges may end with 0 or 1; every other step must end with 0. `<cap-root>/chain/rc.txt` holds one line `<step> rc=<n>` per executed step. `<cap-root>/chain/END` reads `status=complete quality=<V> toolcall=<V> memory=<V>`, `status=partial until=<step>` or `status=aborted step=<step> rc=<n>`.
 
 ## Retries
 
-On exit 75, wait for the neighbor and run again with `--from <step>`. On 76 or any other abort, empty only the failed step's output directory under `<window-dir>/gates`, then run again with `--from <step>`. Never empty the directories themselves.
+On exit 75, wait for the neighbor and run again with `--from <step>`. On 76 or any other abort, empty only the failed step's output directory under `<window-dir>/gates`, then run again with `--from <step>`. Never empty the directories themselves. A judge-memory exit 2 names a window phase problem (non-baseline or non-stationary host): do not empty and repeat inside the same phase. Wait until the host returns to the baseline window the plan declares, verify with a `plan` call, and only then run `--from judge-memory` again.
 
 ## Capture
 
