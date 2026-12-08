@@ -27,6 +27,7 @@ from pathlib import Path
 import numpy as np
 
 from slotstream_spark.model.families import qwen4_parity
+from slotstream_spark.model.families import qwen4_ref_ops as ops
 from slotstream_spark.model.families.pack_qwen4 import atomic_write_json
 from slotstream_spark.model.families.qwen4_ref_engine import Qwen4RefEngine
 from slotstream_spark.model.families.qwen4_ref_weights import Qwen4RefWeights
@@ -57,6 +58,19 @@ RULE = ("envelope L_k = min(FACTOR*(ALPHA*s_prev + SIGMA1) + MARGIN, CAP), PASS 
 TRACE_FORMAT = "qwen4-goldens-trace-v1"
 VERDICT_FORMAT = "qwen4-goldens-verdict-v1"
 SUMMARY_FORMAT = "qwen4-goldens-summary-v1"
+# The dual-track amendment (v2): the same numeric constants, a different rule text and judge.
+RULE_ID_V2 = "parity31-real-v2"
+VERDICT_FORMAT_V2 = "qwen4-goldens-verdict-v2"
+SUMMARY_FORMAT_V2 = "qwen4-goldens-summary-v2"
+RULE_V2 = ("dual track. FREE track (the engine's own routing) binds: router d_l <= ROUTER_CAP at "
+           "every layer, logits KL max <= KL_MAX_CEILING, logits s <= CAP, engine isolation <= "
+           "ISOLATION_REL and the control consistency; its hidden, mixer and separability are "
+           "INFO. PINNED track (the oracle's expert ids injected, fp64 weights over those ids) "
+           "binds the full parity31-real-v1 verdict except the router item: the envelope "
+           "L_k = min(FACTOR*(ALPHA*s_prev + SIGMA1) + MARGIN, CAP) at every hidden layer, the "
+           "mixer and the logits, logits KL, isolation, the control replay r_t*(engine, control) "
+           "<= L* and the design gate, plus the item pin: the pinned trace's router equals the "
+           "oracle's")
 
 
 class GoldensInputError(ValueError):
@@ -69,6 +83,11 @@ def constants() -> dict:
             "sigma1": SIGMA1, "cap": CAP, "router_cap": ROUTER_CAP,
             "kl_max_ceiling": KL_MAX_CEILING, "sep_s": SEP_S, "sep_l": SEP_L,
             "isolation_rel": ISOLATION_REL}
+
+
+def constants_v2() -> dict:
+    """The v2 rule constants: the v1 numbers under the v2 rule id."""
+    return {**constants(), "rule": RULE_ID_V2}
 
 
 def row_rel(a, b) -> np.ndarray:
@@ -282,30 +301,104 @@ def _peak_rss_mib() -> float:
     return float(value) / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
 
+class PinnedRouterView(Qwen4RefEngine):
+    """The engine with the expert selection injected: `pins[layer, pos]` are the ids the MoE of
+    that layer and token uses, and the routing weights are the fp64 softmax of the engine's own
+    router weights over the full expert set, taken at those ids and renormalized over them (the
+    recipe of `ops.router_topk`, with the oracle's ids in place of the engine's own top-k). The
+    base `_mlp_layer` has no router hook, so this method copies its shared-expert logic; the
+    identity test of the v2 suite is the guard against a drift between the two."""
+
+    def __init__(self, weights, pins, *, window=None):
+        spec = weights.spec
+        pins = np.asarray(pins)
+        if pins.ndim != 3 or pins.shape[0] != spec.num_layers or pins.shape[2] != spec.top_k:
+            raise GoldensInputError(
+                f"pins must have shape [{spec.num_layers}, T, {spec.top_k}], "
+                f"got {tuple(pins.shape)}")
+        if not np.issubdtype(pins.dtype, np.integer):
+            raise GoldensInputError(f"pins must be an integer array, got {pins.dtype}")
+        if pins.size and (pins.min() < 0 or pins.max() >= spec.num_experts):
+            raise GoldensInputError(f"pins must be inside [0, {spec.num_experts})")
+        for l in range(pins.shape[0]):
+            for t in range(pins.shape[1]):
+                if len(set(pins[l, t].tolist())) != spec.top_k:
+                    raise GoldensInputError(f"pins layer {l} token {t} repeats an expert id")
+        self.pins = pins.astype(np.int64)
+        super().__init__(weights, window=window)
+
+    def _mlp_layer(self, layer, x):
+        spec, w = self.spec, self.weights
+        t, h = x.shape
+        if self.pos + t > self.pins.shape[1]:
+            raise GoldensInputError(f"pins cover {self.pins.shape[1]} tokens, the forward "
+                                    f"reaches {self.pos + t}")
+        router = w.raw(w.name(layer, "mlp.gate.weight"))
+        shared_gate_w = w.affine(w.name(layer, "mlp.shared_expert.gate_proj.weight"))
+        shared_up_w = w.affine(w.name(layer, "mlp.shared_expert.up_proj.weight"))
+        shared_down_w = w.affine(w.name(layer, "mlp.shared_expert.down_proj.weight"))
+        shared_write = w.raw(w.name(layer, "mlp.shared_expert_gate.weight"))
+        router_ids = np.zeros((t, spec.top_k), dtype=np.int64)
+        out = np.zeros((t, h))
+        for i in range(t):
+            ids_k = self.pins[layer, self.pos + i]
+            logits = np.asarray(router @ x[i], dtype=np.float64)
+            probs = np.exp(logits - logits.max())
+            probs = probs / probs.sum()
+            weights_k = probs[ids_k]
+            weights_k = weights_k / weights_k.sum()
+            router_ids[i] = np.sort(ids_k)
+            outputs = {}
+            for e in ids_k:
+                rec = w.expert(layer, int(e))
+                outputs[int(e)] = ops.swiglu(x[i][None, :], rec["gate"], rec["up"],
+                                             rec["down"])[0]
+            routed = ops.moe_combine(outputs, ids_k, weights_k)
+            shared = ops.swiglu(x[i][None, :], shared_gate_w, shared_up_w, shared_down_w)[0]
+            gate = ops.sigmoid(shared_write @ x[i])
+            out[i] = routed + gate[0] * shared
+        return out, router_ids
+
+
+def _swap_of(control):
+    return ((int(control["layer"]), int(control["experts"][0]), int(control["experts"][1]))
+            if control else None)
+
+
 def trace_dumps(artifact_dir, dumps, names, spec, out_dir, *, dumps_dir, chunk_bytes,
-                allow_buffered, checkpoint=None) -> dict:
+                allow_buffered, checkpoint=None, pins=None) -> dict:
     """One open of the artifact (`verify_hashes` on, residents never cached, an expert LRU of
     `len(ids) * top_k` records) and one captured fp64 prefill per dump name, the swap view set
     from the dump's control meta (None for the faithful), each trace written at once by
-    `write_trace`. `checkpoint` (the memory guard's) runs after every forward. Returns
+    `write_trace`. `checkpoint` (the memory guard's) runs after every forward (before its write in
+    the free mode, after it with `pins`, so a cut pinned forward is kept). With `pins` (a
+    dict `{dump name: int array [num_layers, T, top_k]}` covering `names`) every forward runs
+    through a `PinnedRouterView` that injects `pins[name]` as the expert selection and the trace
+    is written as `pinned-<name>` with `router = pins[name]`. Returns
     {name: {"path", "manifest_sha256", "timings"}}; the view is closed in `finally`."""
     ids = dumps[names[0]].ids
     started = time.perf_counter()
+    if pins is not None:
+        missing = [n for n in names if n not in pins]
+        if missing:
+            raise GoldensInputError(f"pins do not cover {missing}")
     view = SwapView.open(artifact_dir, spec, chunk_bytes=chunk_bytes,
                          allow_buffered=allow_buffered, verify_hashes=True,
                          cache_residents=False, expert_cache_records=len(ids) * spec.top_k)
-    engine = Qwen4RefEngine(view)
     infos: dict = {}
     try:
+        engine = Qwen4RefEngine(view) if pins is None else None
         for name in names:
             control = dumps[name].meta["control"]
-            view.swap = ((int(control["layer"]), int(control["experts"][0]),
-                          int(control["experts"][1])) if control else None)
+            view.swap = _swap_of(control)
+            label = name if pins is None else f"pinned-{name}"
+            if pins is not None:
+                engine = PinnedRouterView(view, pins[name])
             t0 = time.perf_counter()
             _, trace = engine.prefill(ids, capture=True)
             forward_s = time.perf_counter() - t0
-            if checkpoint is not None:
-                checkpoint(f"forward {name}")
+            if checkpoint is not None and pins is None:
+                checkpoint(f"forward {label}")
             arrays = {"logits": trace.logits, "hidden": np.stack(trace.hidden),
                       "mixer": trace.mixer, "router": np.stack(trace.router)}
             info = {"ids": list(ids), "control": control, "artifact_dir": artifact_dir,
@@ -316,14 +409,20 @@ def trace_dumps(artifact_dir, dumps, names, spec, out_dir, *, dumps_dir, chunk_b
                     "timings": {"open_s": round(t0 - started, 6),
                                 "forward_s": round(forward_s, 6),
                                 "peak_rss_mib": round(_peak_rss_mib(), 3)}}
-            path = write_trace(out_dir, name, Path(dumps_dir) / name, arrays, info)
+            if pins is not None:
+                pinned = np.ascontiguousarray(np.asarray(pins[name]).astype(np.int64))
+                arrays["router"] = pinned
+                info["pinned_router_sha256"] = hashlib.sha256(pinned.tobytes()).hexdigest()
+            path = write_trace(out_dir, label, Path(dumps_dir) / name, arrays, info)
             infos[name] = {"path": str(path),
                            "manifest_sha256": _sha256_path(path / "trace.json"),
                            "timings": info["timings"]}
-            print(f"[goldens] trace {name}: forward {forward_s:.1f} s, "
+            if checkpoint is not None and pins is not None:
+                checkpoint(f"forward {label}")   # after the write: a cut forward is kept
+            print(f"[goldens] trace {label}: forward {forward_s:.1f} s, "
                   f"peak {_peak_rss_mib():.0f} MiB", file=sys.stderr)
     finally:
-        engine.close()
+        view.close()
     return infos
 
 
@@ -367,6 +466,8 @@ def write_trace(out_dir, name, dump_dir, arrays, info) -> Path:
             "python": platform.python_version(),
             "torch_blocked": sys.modules.get("torch", 0) is None,
         }
+        if info.get("pinned_router_sha256") is not None:
+            manifest["pinned_router_sha256"] = info["pinned_router_sha256"]
         atomic_write_json(part / "trace.json", manifest)
         os.replace(part, final)
         fd = os.open(out_dir, os.O_RDONLY)
@@ -674,6 +775,183 @@ def summarize(verdicts, faithful_name, *, ids, artifact_manifest_sha256, traces,
         "faithful": faithful_name, "ids": [int(t) for t in ids],
         "artifact_manifest_sha256": artifact_manifest_sha256,
         "traces": {n: traces[n]["manifest_sha256"] for n in order if n in traces},
+        "torch_blocked": torch_blocked,
+        "torch_imported": sys.modules.get("torch") is not None,
+        "numpy": np.__version__, "python": platform.python_version(),
+        "wall_s": float(runtime.get("wall_s", 0.0)),
+    }
+    return rc, summary
+
+
+# --- the dual-track rule parity31-real-v2 -----------------------------------------------------
+
+def _info_checkpoints(cps: list) -> list:
+    """Copies of checkpoints labeled INFO: measured and kept, but outside the verdict."""
+    out = []
+    for cp in cps:
+        cp = dict(cp)
+        cp["verdict"] = "INFO"
+        cp["binding"] = False
+        out.append(cp)
+    return out
+
+
+def judge_dump_v2(name, dump, faithful, free_trace, faithful_free, pinned_trace,
+                  faithful_pinned, consistency, spec) -> dict:
+    """The verdict of one dump under `parity31-real-v2`, two `judge_dump` calls on two tracks.
+
+    FREE track (the engine's own routing) binds the router item (`router.<l>`), `logits.kl`,
+    the logits `s <= CAP`, isolation and, shared by both tracks, the consistency; its hidden,
+    mixer and separability are measured and labeled INFO. PINNED track (the oracle's expert ids
+    injected) binds everything `judge_dump` binds except the router item (hidden envelope,
+    mixer, logits envelope, `logits.kl`, isolation, replay and separability) plus `pin`:
+    `np.array_equal(pinned_trace["router"], dump.router)`, and the same for the faithful pins.
+
+    First-failure precedence: `consistency`, `pin`, `free.isolation`, `free.router.<l>`,
+    `free.logits.kl`, `free.logits`, `pinned.isolation`, `pinned.hidden.<k>`, `pinned.mixer`,
+    `pinned.logits`, `pinned.logits.kl`. The verdict is FAIL on any binding failure; else PASS
+    for the faithful; a control is PASS iff the pinned track has a separable checkpoint, else
+    INFO. Nothing in the returned object is a path."""
+    fj = judge_dump(name, dump, faithful, free_trace, faithful_free, consistency, spec)
+    pj = judge_dump(name, dump, faithful, pinned_trace, faithful_pinned, consistency, spec)
+
+    pin = {"trace_equal": bool(np.array_equal(pinned_trace["router"], dump.router)),
+           "faithful_equal": bool(np.array_equal(faithful_pinned["router"], faithful.router))}
+    pin["pass"] = bool(pin["trace_equal"] and pin["faithful_equal"])
+
+    # free track: the binding items, the rest INFO
+    f_tensors = fj["tensors"]
+    f_logits = dict(f_tensors["logits"])
+    f_logits_stats = f_logits["stats"]
+    f_logits_s_ok = bool(f_logits["s"] <= CAP)
+    f_logits["binding"] = {"s_cap": CAP, "s_cap_pass": f_logits_s_ok,
+                           "kl_pass": bool(f_logits_stats["kl_pass"])}
+    f_logits["verdict"] = "PASS" if (f_logits_s_ok and f_logits_stats["kl_pass"]) else "FAIL"
+    f_logits["first_failure"] = ("logits.kl" if not f_logits_stats["kl_pass"]
+                                 else ("logits" if not f_logits_s_ok else None))
+    free_hidden = {**f_tensors["hidden"], "checkpoints": _info_checkpoints(
+        f_tensors["hidden"]["checkpoints"]), "verdict": "INFO", "first_failure": None,
+        "binding": False}
+    free_mixer = {**_info_checkpoints([f_tensors["mixer"]])[0], "first_failure": None}
+    router_first = next((f"router.{e['layer']}" for e in f_tensors["router"]["layers"]
+                         if not e["pass"]), None)
+    free_isolation = fj["isolation"]
+    free_first = None
+    if free_isolation is not None and not free_isolation["pass"]:
+        free_first = "isolation"
+    elif router_first is not None:
+        free_first = router_first
+    elif not f_logits_stats["kl_pass"]:
+        free_first = "logits.kl"
+    elif not f_logits_s_ok:
+        free_first = "logits"
+    free = {"binding": ["router", "logits.kl", "logits", "isolation"],
+            "info": ["hidden", "mixer", "separability"],
+            "live": fj["live"], "isolation": free_isolation,
+            "tensors": {"hidden": free_hidden, "mixer": free_mixer, "logits": f_logits,
+                        "router": f_tensors["router"]},
+            "verdict": "FAIL" if free_first else "PASS", "first_failure": free_first}
+
+    # pinned track: the full envelope without the router item
+    p_tensors = {k: v for k, v in pj["tensors"].items() if k != "router"}
+    pinned_isolation = pj["isolation"]
+    pinned_first = None
+    if pinned_isolation is not None and not pinned_isolation["pass"]:
+        pinned_first = "isolation"
+    elif p_tensors["hidden"]["first_failure"] is not None:
+        pinned_first = p_tensors["hidden"]["first_failure"]
+    elif p_tensors["mixer"]["first_failure"] is not None:
+        pinned_first = p_tensors["mixer"]["first_failure"]
+    elif p_tensors["logits"]["first_failure"] is not None:
+        pinned_first = p_tensors["logits"]["first_failure"]
+    pinned = {"binding": ["hidden", "mixer", "logits", "logits.kl", "isolation", "replay",
+                          "separability"],
+              "live": pj["live"], "isolation": pinned_isolation, "tensors": p_tensors,
+              "verdict": "FAIL" if pinned_first else "PASS", "first_failure": pinned_first}
+
+    if consistency is not None and not consistency["pass"]:
+        first_failure = "consistency"
+    elif not pin["pass"]:
+        first_failure = "pin"
+    elif free_first is not None:
+        first_failure = f"free.{free_first}"
+    elif pinned_first is not None:
+        first_failure = f"pinned.{pinned_first}"
+    else:
+        first_failure = None
+
+    is_faithful = dump.meta["control"] is None
+    if first_failure is not None:
+        verdict = "FAIL"
+    elif is_faithful:
+        verdict = "PASS"
+    else:
+        cps = p_tensors["hidden"]["checkpoints"] + [p_tensors["mixer"], p_tensors["logits"]]
+        separable_any = any(cp["separability"] is not None and cp["separability"]["separable"]
+                            for cp in cps)
+        verdict = "PASS" if separable_any else "INFO"
+
+    live = {"oracle": pj["live"]["oracle"], "affected": pj["live"]["affected"],
+            "engine": pj["live"]["engine"], "engine_affected": pj["live"]["engine_affected"],
+            "free_engine": fj["live"]["engine"],
+            "free_engine_affected": fj["live"]["engine_affected"]}
+    return {
+        "format": VERDICT_FORMAT_V2, "rule": RULE_ID_V2, "rule_text": RULE_V2,
+        "constants": constants_v2(), "dump": name, "role": pj["role"],
+        "control": dump.meta["control"], "consistency": consistency, "live": live,
+        "pin": pin, "free": free, "pinned": pinned,
+        "verdict": verdict, "first_failure": first_failure,
+    }
+
+
+def summarize_v2(verdicts, faithful_name, *, ids, artifact_manifest_sha256, traces,
+                 pinned_traces, free_trace_source, runtime) -> tuple:
+    """The v2 summary and its return code from the per-dump v2 verdicts (the faithful first).
+    FAIL names the first failing dump and its item (`<dump>:<item>`, with the `free.` or
+    `pinned.` prefix of the track), then the design gate (no control reached PASS), else PASS.
+    The gate reads the controls' pinned-track separability and the controls whose verdict is
+    PASS. `traces` and `pinned_traces` map a dump name to `{"manifest_sha256",
+    "torch_blocked"}`; `free_trace_source` maps a dump name to `reused-v1`, `retraced` or
+    `as-given`; `runtime` holds `torch_blocked` and `wall_s`."""
+    order = [faithful_name] + sorted(n for n in verdicts if n != faithful_name)
+    first_failure = None
+    for name in order:
+        if verdicts[name]["verdict"] == "FAIL":
+            first_failure = f"{name}:{verdicts[name]['first_failure']}"
+            break
+    separable = []
+    for name in order:
+        v = verdicts[name]
+        if v["role"] != "control":
+            continue
+        tensors = v["pinned"]["tensors"]
+        cps = [(f"hidden.{k}", cp) for k, cp in enumerate(tensors["hidden"]["checkpoints"])]
+        cps += [("mixer", tensors["mixer"]), ("logits", tensors["logits"])]
+        for label, cp in cps:
+            sep = cp["separability"]
+            if sep is not None and sep["separable"]:
+                separable.append({"dump": name, "checkpoint": label, "token": cp["c_token"],
+                                  "c": sep["c"], "s": sep["s_star"], "L": sep["L_star"]})
+    gate_pass = any(verdicts[n]["verdict"] == "PASS" for n in order
+                    if verdicts[n]["role"] == "control")
+    if first_failure is None and not gate_pass:
+        first_failure = "design_gate"
+    verdict = "PASS" if first_failure is None else "FAIL"
+    rc = 0 if verdict == "PASS" else 1
+    torch_blocked = bool(runtime.get("torch_blocked")) and all(
+        bool(t.get("torch_blocked")) for t in list(traces.values()) + list(pinned_traces.values()))
+    summary = {
+        "format": SUMMARY_FORMAT_V2, "rule": RULE_ID_V2, "constants": constants_v2(),
+        "verdict": verdict, "rc": rc, "exit_code": rc, "first_failure": first_failure,
+        "design_gate": {"pass": bool(gate_pass), "separable": separable},
+        "dumps": {n: {"role": verdicts[n]["role"], "verdict": verdicts[n]["verdict"],
+                      "first_failure": verdicts[n]["first_failure"]} for n in order},
+        "faithful": faithful_name, "ids": [int(t) for t in ids],
+        "artifact_manifest_sha256": artifact_manifest_sha256,
+        "traces": {n: traces[n]["manifest_sha256"] for n in order if n in traces},
+        "pinned_traces": {n: pinned_traces[n]["manifest_sha256"] for n in order
+                          if n in pinned_traces},
+        "free_trace_source": {n: free_trace_source[n] for n in order if n in free_trace_source},
         "torch_blocked": torch_blocked,
         "torch_imported": sys.modules.get("torch") is not None,
         "numpy": np.__version__, "python": platform.python_version(),

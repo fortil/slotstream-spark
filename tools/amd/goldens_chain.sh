@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# DR2 host chain: one short container per dump trace, one compare container, then a host-side
-# byte check of every output file. Runs on the AMD host (podman, the pinned image) and, with
+# DR2 host chain (rule parity31-real-v2): one short container per dump trace (a trace the host
+# copied into OUT from the first run is reported `present`), one compare-v2 container, then a
+# host-side byte check of every output file. Runs on the AMD host (podman, the pinned image) and, with
 # --dry-run, anywhere with bash 3.2 and jq: the dry run prints the plan and creates nothing.
 #
 #   tools/amd/goldens_chain.sh [--dry-run] TREE PYDEPS ARTIFACT DUMPS OUT CAP
@@ -20,6 +21,9 @@ set -euo pipefail
 
 IMAGE_PINNED="docker.io/kyuz0/amd-strix-halo-comfyui@sha256:384aa1fecef6a841832e0d5552949977330308d8c25e212a94f5e8dfcc061cae"
 IMAGE="${GOLDENS_IMAGE:-$IMAGE_PINNED}"
+# the first run's verdict (a path inside the tree mounted at /work): its trace sha256 gate the
+# reuse of the free traces that the host copied into OUT before the chain
+V1_VERDICT="/work/db/sources/runs/2026/12/20261208T160916-qwen4-goldens/verdict.json"
 STEP_TIMEOUT="${GOLDENS_STEP_TIMEOUT_S:-1800}"
 
 die() { echo "goldens_chain: $*" >&2; exit 2; }
@@ -134,7 +138,7 @@ if [ "$DRY" -eq 1 ]; then
     build_cmd "trace-$name" trace --dump "$name"
     printf '%q ' "${CMD[@]}"; echo
   done
-  build_cmd compare compare
+  build_cmd compare compare-v2 --v1-verdict "$V1_VERDICT"
   printf '%q ' "${CMD[@]}"; echo
   echo "# host check after the last container:"
   echo "(cd $OUT && sha256sum -c --quiet SHA256SUMS)"
@@ -180,7 +184,7 @@ for name in $ORDER; do
   run_step "trace-$name" trace --dump "$name"
   [ "$LAST_RC" -eq 0 ] || abort "trace-$name" "$LAST_RC"
 done
-run_step compare compare
+run_step compare compare-v2 --v1-verdict "$V1_VERDICT"
 if [ "$LAST_RC" -ne 0 ] && [ "$LAST_RC" -ne 1 ]; then abort compare "$LAST_RC"; fi
 COMPARE_RC="$LAST_RC"
 
@@ -206,7 +210,10 @@ fi
 cp "$OUT/verdict.json" "$CAP/verdict.json"
 for f in "$OUT"/verdict-*.json; do cp "$f" "$CAP/$(basename "$f")"; done
 cp "$OUT/SHA256SUMS" "$CAP/SHA256SUMS"
-for name in $ORDER; do cp "$OUT/trace-$name/trace.json" "$CAP/trace-$name.json"; done
+for name in $ORDER; do
+  cp "$OUT/trace-$name/trace.json" "$CAP/trace-$name.json"
+  cp "$OUT/trace-pinned-$name/trace.json" "$CAP/trace-pinned-$name.json"
+done
 bash "$TREE/tools/amd/run.sh" status > "$CAP/health-after.txt" 2>&1 || echo "health probe failed" >> "$CAP/health-after.txt"
 
 VERDICT="$(jq -r .verdict "$OUT/verdict.json")"

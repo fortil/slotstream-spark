@@ -72,7 +72,9 @@ def test_dry_run_prints_the_five_pinned_containers(layout):
     assert "trace --dump dump-bf16-faithful" in runs[0]
     assert "dump-bf16-swap-0" in runs[1] and "dump-bf16-swap-20" in runs[2]
     assert "dump-bf16-swap-39" in runs[3]
-    assert runs[4].split("goldens_qwen4.py")[1].split()[0] == "compare"
+    assert runs[4].split("goldens_qwen4.py")[1].split()[0] == "compare-v2"
+    assert "--v1-verdict /work/db/sources/runs/2026/12/20261208T160916-qwen4-goldens/" \
+        "verdict.json" in runs[4]
     for line in runs:
         for needle in (DIGEST, "--network=none", "--read-only", "--memory=6g", "--cpus=4",
                        "PYTHONPATH=/work:/pydeps", "oom_score_adj"):
@@ -164,6 +166,9 @@ while j < len(rest):
     elif a == "--ids":
         mapped.append(os.path.join(mounts["/work"], rest[j + 1]))
         j += 1
+    elif a == "--v1-verdict":
+        mapped.append(mounts["/work"] + rest[j + 1][len("/work"):])
+        j += 1
     j += 1
 mapped += ["--allow-buffered", "--meminfo", os.environ["FAKE_MEMINFO"],
            "--oom-adj-path", os.environ["FAKE_OOM"]]
@@ -204,6 +209,10 @@ def host(tmp_path, tiny):
     (tree / "tools" / "amd" / "run.sh").write_text(
         '#!/usr/bin/env bash\necho "health: mem_avail_mib=65536 load1=0.1"\n')
     (tree / "tools" / "amd" / "qwen4_dr2_ids.json").write_text(json.dumps(MODEL_PROMPT))
+    # the first run's verdict: it holds no trace hash, so every free trace is re-traced in compare-v2
+    v1 = tree / "db" / "sources" / "runs" / "2026" / "12" / "20261208T160916-qwen4-goldens"
+    v1.mkdir(parents=True)
+    (v1 / "verdict.json").write_text(json.dumps({"traces": {}}))
     pydeps = tmp_path / "pydeps"
     pydeps.mkdir()
     bin_dir = tmp_path / "bin"
@@ -261,9 +270,21 @@ def test_real_mode_completes_aborts_resumes_and_catches_tampering(host):
     assert not list(cap2.glob("*.npy"))
     command = (cap2 / "command.txt").read_text()
     assert str(host["root"]) not in command and "<tree>" in command and "<cap-dir>" in command
-    assert json.loads((cap2 / "verdict.json").read_text())["verdict"] == "PASS"
+    summary = json.loads((cap2 / "verdict.json").read_text())
+    assert summary["verdict"] == "PASS" and summary["rule"] == "parity31-real-v2"
+    assert set(summary["free_trace_source"].values()) == {"retraced"}
+    assert set(summary["pinned_traces"]) == set(summary["dumps"])
+    sums = (host["out"] / "SHA256SUMS").read_text()
+    for name in summary["dumps"]:
+        assert f"trace-pinned-{name}/trace.json" in sums
+        assert (cap2 / f"trace-pinned-{name}.json").is_file()
+        v = json.loads((cap2 / f"verdict-{name}.json").read_text())
+        assert v["rule"] == "parity31-real-v2" and v["pin"]["pass"] is True
+        assert {"free", "pinned"} <= set(v)
+        assert v["free"]["tensors"]["hidden"]["verdict"] == "INFO"
+    assert "pinned" in (cap2 / "compare.stderr.txt").read_text()
     logged = host["log"].read_text()
-    assert "--network=none" in logged and "compare" in logged
+    assert "--network=none" in logged and "compare-v2" in logged
 
     # a finished OUT refuses a second chain, and a copy of its traces re-judges cleanly
     assert _real(host, host["root"] / "cap3").returncode == 2
