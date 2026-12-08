@@ -20,7 +20,7 @@ from .topk_stable import topk_stable
 
 # The QSA tile is undecided until the Q7 window runs: this stays None (and
 # qsa_attend refuses) until db/records/decisions/familias-qwen4-q7-tile.md sets it.
-QSA_BLOCK_M: int | None = None
+QSA_BLOCK_M: int | None = 8  # decided by db/records/decisions/familias-qwen4-q7-tile.md
 
 
 def linear(x, w, *, prefill: bool) -> torch.Tensor:

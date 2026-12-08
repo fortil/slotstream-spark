@@ -1,0 +1,6 @@
+{
+ "rc": 0,
+ "decision": "QSA_BLOCK_M_8",
+ "block_m": 8,
+ "reason": "ratios r1 1.0094 and rows-2048 0.9895 inside the band; the tie keeps the upstream tile (no padded rows)"
+}

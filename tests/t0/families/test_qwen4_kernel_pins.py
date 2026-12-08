@@ -179,10 +179,10 @@ def _ops_tree():
     return _tree("qwen4_ops.py")
 
 
-def test_qsa_block_m_fail_closed():
+def test_qsa_block_m_decided():
     tree = _ops_tree()
     assert any(isinstance(n, ast.AnnAssign) and n.target.id == "QSA_BLOCK_M"
-               and isinstance(n.value, ast.Constant) and n.value.value is None for n in tree.body)
+               and isinstance(n.value, ast.Constant) and n.value.value == 8 for n in tree.body)
 
 
 def _call_kwargs(tree, name):

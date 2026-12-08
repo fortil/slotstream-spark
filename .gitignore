@@ -90,3 +90,4 @@ db/sources/runs/*/*/*/
 !db/sources/runs/2026/10/20261020T131410-guard-drill/
 !db/sources/runs/2026/10/20261020T152544-acceptance/
 !db/sources/runs/2026/12/20261208162207-familias-qwen4-engine-smoke/
+!db/sources/runs/2026/12/20261208181041-familias-qwen4-q7/
