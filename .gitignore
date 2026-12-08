@@ -89,3 +89,4 @@ db/sources/runs/*/*/*/
 !db/sources/runs/2026/10/20261011T201154-oracle-p31/
 !db/sources/runs/2026/10/20261020T131410-guard-drill/
 !db/sources/runs/2026/10/20261020T152544-acceptance/
+!db/sources/runs/2026/12/20261208T160916-qwen4-goldens/

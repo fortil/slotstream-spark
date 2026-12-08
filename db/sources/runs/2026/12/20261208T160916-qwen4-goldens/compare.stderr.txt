@@ -1,0 +1,5 @@
+[goldens] read 4 traces; judging
+[goldens] dump-bf16-faithful: FAIL
+[goldens] dump-bf16-swap-0: FAIL
+[goldens] dump-bf16-swap-20: FAIL
+[goldens] dump-bf16-swap-39: FAIL

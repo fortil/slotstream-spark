@@ -1,0 +1,1 @@
+{"stage": "compare", "exit_code": 1, "verdict": "FAIL", "first_failure": "dump-bf16-faithful:hidden.0", "verdict_sha256": "4f5cd391038883e0b7849c295230537e23d1b90f10e90f4f67ed7c16996287b1"}
