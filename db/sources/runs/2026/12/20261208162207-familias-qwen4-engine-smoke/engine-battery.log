@@ -1,0 +1,34 @@
+health: mem_avail_mib=87625 cpu_c=55.6 gpu_c=47.0 gtt_used_mib=35894 load1=2.00
+............                                                             [100%]
+=============================== warnings summary ===============================
+tests/t0/families/test_qwen4_engine_gpu.py: 60 warnings
+  /opt/venv/lib64/python3.13/site-packages/triton/compiler/code_generator.py:643: DeprecationWarning: AnnAssign.__init__ missing 1 required positional argument: 'simple'. This will become an error in Python 3.15.
+    init_node = ast.AnnAssign(target=st_target, value=default_value, annotation=annotation)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+________________________ test_causal_conv_silu_qwen4[1] ________________________
+----------------------------- Captured stderr call -----------------------------
+warning: xnack 'Off' was requested for a processor that does not support it!
+warning: xnack 'Off' was requested for a processor that does not support it!
+______________________ test_engine_tiny_teacher_forced[8] ______________________
+----------------------------- Captured stdout call -----------------------------
+INFO block_m=8 stub-tier report: {'verdict': 'FAIL', 'first_failure': 'argmax', 'checkpoints': {'0': {'e': 0.006833216126543902, 'limit': 0.013298814666158794, 'pass': True}, '1': {'e': 0.009888295901228233, 'limit': 0.01332312015023627, 'pass': True}, '2': {'e': 0.011146187320222177, 'limit': 0.013316348385724432, 'pass': True}, 'mixer': {'e': 0.011025479483169122, 'limit': 0.013318107645708854, 'pass': True}, 'logits': {'e': 0.011360401133154953, 'limit': 0.01319157304457984, 'pass': True}}, 'argmax': 0.9285714285714286, 'routing': {'0': 1.0, '1': 1.0, '2': 1.0}, 'strict': None}
+_____________________ test_engine_tiny_teacher_forced[16] ______________________
+----------------------------- Captured stdout call -----------------------------
+INFO block_m=16 stub-tier report: {'verdict': 'FAIL', 'first_failure': 'argmax', 'checkpoints': {'0': {'e': 0.006833216126543902, 'limit': 0.013298814666158794, 'pass': True}, '1': {'e': 0.009888295901228233, 'limit': 0.01332312015023627, 'pass': True}, '2': {'e': 0.011146187320222177, 'limit': 0.013316348385724432, 'pass': True}, 'mixer': {'e': 0.011025479483169122, 'limit': 0.013318107645708854, 'pass': True}, 'logits': {'e': 0.011360401133154953, 'limit': 0.01319157304457984, 'pass': True}}, 'argmax': 0.9285714285714286, 'routing': {'0': 1.0, '1': 1.0, '2': 1.0}, 'strict': None}
+=========================== short test summary info ============================
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_causal_conv_silu_qwen4[1]
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_causal_conv_silu_qwen4[3]
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_gdn_gates_qwen4
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_ple_gated_qwen4
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_tiny_teacher_forced[8]
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_tiny_teacher_forced[16]
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_tiny_incremental
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_tiny_greedy_teacher_forced
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_reads_q7_constant
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_tiny_q7_tile_forward
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_tiny_reset_state_in_place
+PASSED tests/t0/families/test_qwen4_engine_gpu.py::test_engine_consumes_qwen4_ops
+12 passed, 60 warnings in 113.54s (0:01:53)
+health: mem_avail_mib=87621 cpu_c=51.2 gpu_c=44.0 gtt_used_mib=35894 load1=10.26
