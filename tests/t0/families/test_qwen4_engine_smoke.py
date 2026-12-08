@@ -135,7 +135,8 @@ def test_plan_prints_the_declared_budget(capsys):
     assert plan["budget"]["serve_phase"] == 28_763_044_376
     assert plan["guard_min_mem_available"] == 52_608_098_304
     assert plan["q7_variants"] == [8, 16]
-    assert plan["top1_min"] == 0.85
+    assert plan["top1_min"] == pytest.approx(0.889763779527559)  # [logits] top1_min, not top1_floor
+    assert plan["top1_min"] != 0.85
     assert 16 <= plan["prompt"]["count"] <= 24
     assert plan["neighbor_gtt_limit_mib"] == 59_910  # baseline + slack + own device
 
@@ -150,6 +151,9 @@ def test_twin_rehearsal_chain_passes(chain):
     assert [t["block_m"] for t in summary["tiles"]] == [8, 16]
     assert all(t["status"] == "ok" for t in summary["tiles"])
     assert "tf_gen_top1" in summary["tiles"][1]["checks"]
+    assert all("kl_gen" in t["checks"] and t["checks"]["kl_gen"]["ok"] for t in summary["tiles"])
+    assert summary["p0"] == pytest.approx(1 - smoke.TOP1_MIN)
+    assert summary["kl_max_ceiling_nats"] == 1.5
     assert _json(out / "env.json")["mode"] == "twin"
 
 
@@ -182,16 +186,29 @@ def _diverge(ctx, tmp_path, art, flipped_rows, name):
     return dest
 
 
-def test_divergent_tiles_one_tie_passes_two_flips_fail(chain, art, tmp_path):
+def test_binomial_tail_is_exact():
+    p0 = smoke.P0
+    assert smoke.binomial_tail(0, 8, p0) == 1.0
+    assert smoke.binomial_tail(8, 8, p0) == pytest.approx(p0 ** 8)
+    assert smoke.binomial_tail(1, 8, p0) == pytest.approx(1 - (1 - p0) ** 8)
+    # with n = 8 and p0 = 1 - top1_min: three failures are plausible noise, four are not
+    assert smoke.binomial_tail(3, 8, p0) >= smoke.TAIL_MIN > smoke.binomial_tail(4, 8, p0)
+
+
+def test_divergent_tiles_ties_pass_until_the_tail_is_rare(chain, art, tmp_path):
     one = _diverge(chain, tmp_path, art, [7], "one")
     assert _run(["judge", "--out", one / "out", "--arrays", one / "arrays"]) == 0
     tile = next(t for t in _json(one / "out" / "smoke-summary.json")["tiles"]
                 if t["block_m"] == 16)
     assert tile["checks"]["greedy_top1"]["value"] == pytest.approx(7 / 8)
-    two = _diverge(chain, tmp_path, art, [7, 6], "two")
-    assert _run(["judge", "--out", two / "out", "--arrays", two / "arrays"]) == 1
-    failure = _json(two / "out" / "verdict.json")["first_failure"]
+    assert tile["checks"]["greedy_top1"]["fails"] == 1
+    three = _diverge(chain, tmp_path, art, [7, 6, 5], "three")
+    assert _run(["judge", "--out", three / "out", "--arrays", three / "arrays"]) == 0
+    four = _diverge(chain, tmp_path, art, [7, 6, 5, 4], "four")
+    assert _run(["judge", "--out", four / "out", "--arrays", four / "arrays"]) == 1
+    failure = _json(four / "out" / "verdict.json")["first_failure"]
     assert "tile 16" in failure and "greedy_top1" in failure
+    assert "kl_gen" not in failure, "these flips leave the KL far under the ceiling"
 
 
 # --- (c) corrupted arrays ----------------------------------------------------------------------------
@@ -205,6 +222,31 @@ def test_judge_fails_on_rolled_teacher_forced_logits(chain, tmp_path):
     assert _run(["judge", "--out", dest / "out", "--arrays", dest / "arrays"]) == 1
     failure = _json(dest / "out" / "verdict.json")["first_failure"]
     assert "tile 8" in failure and "tf_top1" in failure
+    # kl_gen reads gen_logits, which this corruption leaves alone
+    tile = next(t for t in _json(dest / "out" / "smoke-summary.json")["tiles"]
+                if t["block_m"] == 8)
+    assert tile["checks"]["kl_gen"]["ok"]
+    assert not tile["checks"]["tf_top1"]["ok"] and tile["checks"]["tf_top1"]["tail"] < smoke.TAIL_MIN
+
+
+def test_judge_fails_on_a_decode_style_gen_logits_corruption(chain, tmp_path):
+    dest = _copy(chain, tmp_path)
+    path = dest / "arrays" / "engine-m8.npz"
+    with np.load(path, allow_pickle=False) as z:
+        data = {k: z[k].copy() for k in z.files}
+    # one decode step whose logits put a large spike on a wrong token: one argmax miss of 8
+    # stays inside the binomial tail, so the KL ceiling is the only bar that can catch it
+    row = data["gen_logits"][5]
+    row[(int(np.argmax(row)) + 1) % row.shape[0]] = row.max() + 20.0
+    np.savez(path, **data)
+    assert _run(["judge", "--out", dest / "out", "--arrays", dest / "arrays"]) == 1
+    verdict = _json(dest / "out" / "verdict.json")
+    assert "tile 8" in verdict["first_failure"] and "kl_gen" in verdict["first_failure"]
+    assert "greedy_top1" not in verdict["first_failure"]
+    tile = next(t for t in _json(dest / "out" / "smoke-summary.json")["tiles"]
+                if t["block_m"] == 8)
+    assert tile["checks"]["kl_gen"]["value"] > smoke.KL_MAX
+    assert tile["checks"]["greedy_top1"]["ok"]
 
 
 # --- tile statuses --------------------------------------------------------------------------------------

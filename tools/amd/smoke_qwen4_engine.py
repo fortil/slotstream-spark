@@ -2,7 +2,8 @@
 """Window smoke of the Qwen4 serving loop: the first verified tokens of the real artifact.
 
 The procedure, the exit codes and the records are written in tools/amd/ENGINE-SMOKE-WINDOW.md.
-Five subcommands: `plan` (the declared budget, no artifact, no torch), `engine` (one QSA tile of
+The argmax checks are an exact binomial-tail rule and the generated positions also carry a
+shift-first KL ceiling (see `judge_tile`). Five subcommands: `plan` (the declared budget, no artifact, no torch), `engine` (one QSA tile of
 the GPU engine, or the numpy twin rehearsal), `reference` (the fp64 reference engine over the
 tile's own greedy sequence, torch blocked), `judge` (the binding bars) and `record` (the
 measurement record and its log line). Nothing here takes a time or a throughput.
@@ -16,6 +17,7 @@ loads only inside the torch path.
 import argparse
 import hashlib
 import json
+import math
 import re
 import sys
 import tomllib
@@ -26,7 +28,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools" / "amd"))
+sys.path.insert(0, str(ROOT / "tools"))
 
+import calibrate_contract  # noqa: E402
 import q7_qsa_tile as q7  # noqa: E402
 from slotstream_spark.kernels import layout, tuning  # noqa: E402
 from slotstream_spark.model.families import QWEN4, pack_qwen4, qwen4_artifact, qwen4_parity  # noqa: E402
@@ -45,8 +49,12 @@ REFERENCE_BUDGET_BYTES = 4 << 30
 REFERENCE_EXPERT_CACHE = 64
 REFERENCE_CHUNK = 8
 LABEL = "familias-qwen4-engine-smoke"
-TOP1_MIN = tomllib.loads((ROOT / "slotstream_spark/config/numeric_contract.toml").read_text())[
-    "logits"]["top1_floor"]
+_LOGITS = tomllib.loads((ROOT / "slotstream_spark/config/numeric_contract.toml").read_text())["logits"]
+# top1_min is the calibrated approval bar; top1_floor is only the validity floor of that limit.
+TOP1_MIN = _LOGITS["top1_min"]
+P0 = 1.0 - TOP1_MIN
+KL_MAX = _LOGITS["kl_max_ceiling_nats"]
+TAIL_MIN = 0.01
 RC_OK, RC_FAIL, RC_REFUSED, RC_TILE, RC_GUARD, RC_CUT = 0, 1, 2, 3, 75, 76
 TILE_FILE = re.compile(r"^engine-m(\d+)\.json$")
 
@@ -158,6 +166,26 @@ def rel_l2(a, b) -> float:
 
 def top1_agreement(a, b) -> float:
     return float(np.mean(np.argmax(a, axis=1) == np.argmax(b, axis=1)))
+
+
+def binomial_tail(fails, n, p0) -> float:
+    """Exact P(X >= fails) for X ~ Binomial(n, p0)."""
+    return float(sum(math.comb(n, k) * p0 ** k * (1.0 - p0) ** (n - k)
+                     for k in range(max(fails, 0), n + 1)))
+
+
+def argmax_tail(a, b, p0=P0):
+    """(rate, fails, n, tail): the argmax disagreements of `a` against `b` and their exact
+    binomial tail under the per-position failure rate `p0`."""
+    agree = np.argmax(a, axis=1) == np.argmax(b, axis=1)
+    n = int(agree.shape[0])
+    fails = n - int(agree.sum())
+    return float(agree.mean()), fails, n, binomial_tail(fails, n, p0)
+
+
+def kl_shift_first(ref, other):
+    """Per-position KL(ref -> other) exactly as tools/calibrate_contract.py defines it."""
+    return calibrate_contract.logits_metrics(ref, other)[0]
 
 
 def guard_verdict(out, exc, guard_events) -> int:
@@ -442,14 +470,17 @@ def judge_tile(n, info, mine, ref_arrays, spec) -> dict:
     check("finite", finite)
     check("g0", info["greedy"][0] == int(np.argmax(mine["tf_logits"][-1])))
     ref_logits = ref_arrays["tile"]["logits"]
-    tf = top1_agreement(mine["tf_logits"], ref_logits[:count])
-    check("tf_top1", tf >= TOP1_MIN, tf)
-    greedy = top1_agreement(mine["gen_logits"], ref_logits[first:first + new])
-    check("greedy_top1", greedy >= TOP1_MIN, greedy)
+    def argmax_check(name, a, b):
+        rate, fails, n, tail = argmax_tail(a, b)
+        checks[name] = {"ok": bool(tail >= TAIL_MIN), "value": float(rate), "fails": fails,
+                        "n": n, "tail": tail}
+
+    argmax_check("tf_top1", mine["tf_logits"], ref_logits[:count])
+    argmax_check("greedy_top1", mine["gen_logits"], ref_logits[first:first + new])
     if "tf_gen_logits" in mine:
-        base = ref_arrays["first"]["logits"]
-        gen = top1_agreement(mine["tf_gen_logits"], base[first:first + new])
-        check("tf_gen_top1", gen >= TOP1_MIN, gen)
+        argmax_check("tf_gen_top1", mine["tf_gen_logits"], ref_arrays["first"]["logits"][first:first + new])
+    kl = kl_shift_first(ref_logits[first:first + new], mine["gen_logits"])
+    check("kl_gen", bool(np.isfinite(kl).all()) and float(kl.max()) <= KL_MAX, float(kl.max()))
     ledger = info["ledger"]["entries"]
     reads = sum(e["record_reads"] for e in ledger)
     size = spec.expert_record.bytes_total
@@ -485,6 +516,7 @@ def judge_tile(n, info, mine, ref_arrays, spec) -> dict:
             "info": {"layer_rel_l2": hidden, "mixer_rel_l2": rel_l2(mine["tf_mixer"],
                                                                      ref_arrays["tile"]["mixer"][:count]),
                      "logits_rel_l2": rel_l2(mine["tf_logits"], ref_logits[:count]),
+                     "kl_gen_mean_nats": float(kl.mean()),
                      "routing_agreement": agree, "greedy_text": text},
             "pool": info["pool"]}
 
@@ -532,7 +564,8 @@ def cmd_judge(args, spec, chunk_bytes, environ) -> int:
                "new_tokens": infos[tiles[0][0]].get("new_tokens"),
                "prompt_count": len(infos[tiles[0][0]].get("prompt_ids", [])),
                "prompt_sha256": infos[tiles[0][0]].get("prompt_sha256"),
-               "top1_min": TOP1_MIN, "tiles": results}
+               "top1_min": TOP1_MIN, "p0": P0, "tail_min": TAIL_MIN,
+               "kl_max_ceiling_nats": KL_MAX, "tiles": results}
     write_json(out / "smoke-summary.json", summary)
     rc = RC_OK if verdict == "PASS" else RC_FAIL
     write_json(out / "verdict.json", {"rc": rc, "verdict": verdict, "first_failure": first_failure})
@@ -557,8 +590,9 @@ def cmd_record(args, spec, chunk_bytes, environ) -> int:
     if args.log_line:
         print(f"- {args.date} Qwen4 engine smoke: record {LABEL}, verdict {summary['verdict']}, "
               f"capture {cap_id}; {len(summary['tiles'])} tiles judged over "
-              f"{summary['new_tokens']} greedy positions at top-1 {summary['top1_min']} or above; "
-              f"no timing was taken.")
+              f"{summary['new_tokens']} greedy positions by the binomial-tail argmax rule "
+              f"(per-position failure rate {summary['p0']:.3f}, tail at least {summary['tail_min']}) "
+              f"and a KL ceiling of {summary['kl_max_ceiling_nats']} nats; no timing was taken.")
         return RC_OK
     backend = backend_line(env) + (f", image {args.image_digest}" if args.image_digest else "")
     tiles = [t for t in summary["tiles"]]
@@ -571,11 +605,11 @@ def cmd_record(args, spec, chunk_bytes, environ) -> int:
              backend,
              f"Prompt: {summary['prompt_count']} ids, sha256 {summary['prompt_sha256']}",
              "",
-             "| tile | status | g0 | tf_top1 | greedy_top1 | tf_gen_top1 | record reads | misses |",
-             "|---|---|---|---|---|---|---|---|"]
+             "| tile | status | g0 | tf_top1 | greedy_top1 | tf_gen_top1 | kl_gen max | record reads | misses |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for t in tiles:
         if t["status"] != "ok":
-            lines.append(f"| {t['block_m']} | {t['status']} | | | | | | |")
+            lines.append(f"| {t['block_m']} | {t['status']} | | | | | | | |")
             continue
         c = t["checks"]
 
@@ -583,7 +617,7 @@ def cmd_record(args, spec, chunk_bytes, environ) -> int:
             return "" if name not in c else (f"{c[name]['value']:.3f}" if c[name]["value"] is not None
                                              else str(c[name]["ok"]))
         lines.append(f"| {t['block_m']} | ok | {c['g0']['ok']} | {cell('tf_top1')} | "
-                     f"{cell('greedy_top1')} | {cell('tf_gen_top1')} | "
+                     f"{cell('greedy_top1')} | {cell('tf_gen_top1')} | {cell('kl_gen')} | "
                      f"{t['pool']['record_reads']} | {t['pool']['misses']} |")
     ok_tiles = [t for t in tiles if t["status"] == "ok"]
     if ok_tiles:
@@ -595,9 +629,10 @@ def cmd_record(args, spec, chunk_bytes, environ) -> int:
         lines.append(f"| mixer | {t['info']['mixer_rel_l2']:.4f} | |")
         lines.append(f"| logits | {t['info']['logits_rel_l2']:.4f} | |")
     if verdict["verdict"] == "PASS":
-        reason = (f"every ok tile agrees with the fp64 reference at top-1 {summary['top1_min']} "
-                  f"or above over {summary['new_tokens']} positions and the ledger and pool "
-                  f"invariants hold; nothing was timed")
+        reason = (f"every ok tile passes the binomial-tail argmax rule against the fp64 reference "
+                  f"(top1_min {summary['top1_min']:.3f}, tail at least {summary['tail_min']}) and the "
+                  f"KL ceiling of {summary['kl_max_ceiling_nats']} nats over {summary['new_tokens']} "
+                  f"positions, and the ledger and pool invariants hold; nothing was timed")
     else:
         reason = f"first failure {summary['first_failure']}; nothing was timed"
     lines += ["", f"Verdict: {verdict['verdict']} — {reason}"]
