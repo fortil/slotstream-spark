@@ -1,0 +1,1 @@
+{"stage": "compare-v2", "exit_code": 0, "verdict": "PASS", "first_failure": null, "verdict_sha256": "8f58590ef7dc45871b716d75436ac9ec384810bbfd57729b7c1162be17b802d4"}

@@ -1,0 +1,1 @@
+{"stage": "trace", "exit_code": 0, "dump": "dump-bf16-swap-0", "status": "present", "manifest_sha256": "e7b4116a4cacb28088289b2b16c59c7c949ae5c1642f6b53c5522cdf901384b7"}

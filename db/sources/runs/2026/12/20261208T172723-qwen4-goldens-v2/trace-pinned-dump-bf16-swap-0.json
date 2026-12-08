@@ -1,0 +1,58 @@
+{
+ "format": "qwen4-goldens-trace-v1",
+ "dump": "pinned-dump-bf16-swap-0",
+ "dump_meta_sha256": "c0a94fcac4aee2bb87b9b34e7e9619777c2f61c1457644099de7d5faf4c9c794",
+ "ids": [
+  151643,
+  104937,
+  81542,
+  90381,
+  15437,
+  26569,
+  99216,
+  42109
+ ],
+ "control": {
+  "kind": "swap",
+  "layer": 0,
+  "experts": [
+   0,
+   1
+  ]
+ },
+ "artifact_manifest_sha256": "e400654b10b868f6b8398e567613420fd975b68c407cc78aeade5558545d29ca",
+ "files": {
+  "logits": {
+   "sha256": "b3b6e56bac022815daaa34c0d7be30413af2870556d7faa78ae1d29a947b7fd6",
+   "bytes": 15892608
+  },
+  "hidden": {
+   "sha256": "f2fe142b10003b5b8f8ef5973f9327b05317c761e333ef6b82cb8cee19637f7b",
+   "bytes": 20971648
+  },
+  "mixer": {
+   "sha256": "77faf66dda904dba468c39d1b04acb4a58e62e1094e8dd4008a8f4a3fb5b6b83",
+   "bytes": 131200
+  },
+  "router": {
+   "sha256": "274b702926e71436f0e95a4bbc8729ce7fe19bcfd8d3a2b3f524d688ac5f47f0",
+   "bytes": 20608
+  }
+ },
+ "engine": {
+  "expert_cache_records": 64,
+  "cache_residents": false,
+  "verify_hashes": true,
+  "allow_buffered": false,
+  "chunk_bytes": 1073741824
+ },
+ "timings": {
+  "open_s": 76.068643,
+  "forward_s": 24.995133,
+  "peak_rss_mib": 3177.844
+ },
+ "numpy": "2.5.5",
+ "python": "3.13.14",
+ "torch_blocked": true,
+ "pinned_router_sha256": "7cfa4e0acfea66429ba3c188cdeb466eddeddbc070f098107904f7535d76e8bd"
+}

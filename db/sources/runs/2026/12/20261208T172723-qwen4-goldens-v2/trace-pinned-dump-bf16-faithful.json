@@ -1,0 +1,51 @@
+{
+ "format": "qwen4-goldens-trace-v1",
+ "dump": "pinned-dump-bf16-faithful",
+ "dump_meta_sha256": "bf79958a861c910b98c263c7e789c97ee53bc4494e58410eee06b2eb387ebd56",
+ "ids": [
+  151643,
+  104937,
+  81542,
+  90381,
+  15437,
+  26569,
+  99216,
+  42109
+ ],
+ "control": null,
+ "artifact_manifest_sha256": "e400654b10b868f6b8398e567613420fd975b68c407cc78aeade5558545d29ca",
+ "files": {
+  "logits": {
+   "sha256": "2b353a918f910ae6ed0efb5b541e6802ce5635dd0409ace214772809f7560567",
+   "bytes": 15892608
+  },
+  "hidden": {
+   "sha256": "99505a5b725c8ef379dd818771412f91c394e0bb45399b17c3f07c16a4649cb3",
+   "bytes": 20971648
+  },
+  "mixer": {
+   "sha256": "5a5246c5a57cebc81d6e7b322456ced2c289da6b5fca2bdf0465f6da2ed65891",
+   "bytes": 131200
+  },
+  "router": {
+   "sha256": "27152448b42b03588e5be230e48d0c21dbd487d10249ec1da39052db0266eddc",
+   "bytes": 20608
+  }
+ },
+ "engine": {
+  "expert_cache_records": 64,
+  "cache_residents": false,
+  "verify_hashes": true,
+  "allow_buffered": false,
+  "chunk_bytes": 1073741824
+ },
+ "timings": {
+  "open_s": 49.878416,
+  "forward_s": 26.136181,
+  "peak_rss_mib": 3146.863
+ },
+ "numpy": "2.5.5",
+ "python": "3.13.14",
+ "torch_blocked": true,
+ "pinned_router_sha256": "2225b206df68d4b7fb867c566858cc670cdd224d5459afb0b89da828fe4d7e7d"
+}
