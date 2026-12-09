@@ -52,7 +52,7 @@ Purpose: the torch path of the three engine subcommands on the tiny fixture, the
 
 ### oracle-deps
 
-Purpose: install the oracle's extra package as a directory, with the image's own pip: `/opt/venv/bin/python -m pip install --no-deps --target /cache/triton/oracle-pydeps transformers==5.26.0`. The step needs network. When `<window-dir>/oracle-pydeps` is not empty the chain records `oracle-deps rc=0 present` and starts no container. Nothing enters the Mac or the serving locks.
+Purpose: install the oracle's extra package as a directory, with the image's own pip: `/opt/venv/bin/python -m pip install --target /cache/triton/oracle-pydeps transformers==5.26.0`, with its full dependency closure (the image's huggingface_hub import chain needs httpx, which no no-deps or downgrade variant provides). The step needs network. When `<window-dir>/oracle-pydeps` is not empty the chain records `oracle-deps rc=0 present` and starts no container. Nothing enters the Mac or the serving locks.
 
 ### battery-oracle
 
