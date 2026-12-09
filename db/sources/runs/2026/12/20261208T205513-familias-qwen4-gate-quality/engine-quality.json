@@ -1,0 +1,2004 @@
+{
+ "label": "familias-qwen4-gate-quality",
+ "status": "ok",
+ "sequences_sha256": "2bdd142f08c808eb25f9210c73c88342e7179607538b3432debca0f396653b90",
+ "config": {
+  "pool_records": 255,
+  "group_experts": 255,
+  "prefill_chunk": 1024
+ },
+ "block_m": 8,
+ "rows": [
+  {
+   "id": "wikitext-000",
+   "nll_sum": 3306.081312528803,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68527886336,
+    "gtt_mib": 56331,
+    "vm_rss_bytes": 2566234112,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-001",
+   "nll_sum": 4492.352203736822,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68644057088,
+    "gtt_mib": 56337,
+    "vm_rss_bytes": 2565947392,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-002",
+   "nll_sum": 4806.830661885401,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68628246528,
+    "gtt_mib": 56343,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-003",
+   "nll_sum": 4149.320546273569,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68631908352,
+    "gtt_mib": 56349,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-004",
+   "nll_sum": 3828.010217308199,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68421570560,
+    "gtt_mib": 56355,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-005",
+   "nll_sum": 2879.6362429992773,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68608876544,
+    "gtt_mib": 56361,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-006",
+   "nll_sum": 2431.7615768119467,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68523278336,
+    "gtt_mib": 56367,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-007",
+   "nll_sum": 3596.2916814242517,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68404641792,
+    "gtt_mib": 56373,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-008",
+   "nll_sum": 4265.121646348871,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68129267712,
+    "gtt_mib": 56379,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-009",
+   "nll_sum": 4378.131737674339,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68047036416,
+    "gtt_mib": 56385,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-010",
+   "nll_sum": 4134.197265691337,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68116504576,
+    "gtt_mib": 56391,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-011",
+   "nll_sum": 4330.816225382199,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67736571904,
+    "gtt_mib": 56397,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-012",
+   "nll_sum": 4151.592817511898,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67539353600,
+    "gtt_mib": 56403,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-013",
+   "nll_sum": 4600.150036346702,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67742162944,
+    "gtt_mib": 56409,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-014",
+   "nll_sum": 4450.061455425418,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67628298240,
+    "gtt_mib": 56415,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-015",
+   "nll_sum": 4763.249496789145,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67518750720,
+    "gtt_mib": 56421,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-016",
+   "nll_sum": 4939.075476442144,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67679801344,
+    "gtt_mib": 56427,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-017",
+   "nll_sum": 4514.862004281389,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67964432384,
+    "gtt_mib": 56433,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-018",
+   "nll_sum": 4037.504395160442,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67686838272,
+    "gtt_mib": 56439,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-019",
+   "nll_sum": 3749.099904034775,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67471974400,
+    "gtt_mib": 56445,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-020",
+   "nll_sum": 4176.100872416132,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67513593856,
+    "gtt_mib": 56451,
+    "vm_rss_bytes": 2565881856,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-021",
+   "nll_sum": 4706.074722828287,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67548733440,
+    "gtt_mib": 56457,
+    "vm_rss_bytes": 2565750784,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-022",
+   "nll_sum": 4125.315069988265,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67446480896,
+    "gtt_mib": 56463,
+    "vm_rss_bytes": 2565750784,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-023",
+   "nll_sum": 4446.38727472589,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68004462592,
+    "gtt_mib": 56469,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-024",
+   "nll_sum": 4386.467135840394,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67462737920,
+    "gtt_mib": 56475,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-025",
+   "nll_sum": 4472.345232579975,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67885277184,
+    "gtt_mib": 56481,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-026",
+   "nll_sum": 4869.271006505517,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67497054208,
+    "gtt_mib": 56487,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-027",
+   "nll_sum": 5038.065488410541,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67888766976,
+    "gtt_mib": 56493,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-028",
+   "nll_sum": 4438.077682636754,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67963019264,
+    "gtt_mib": 56499,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-029",
+   "nll_sum": 3846.75677277877,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67728633856,
+    "gtt_mib": 56505,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-030",
+   "nll_sum": 3591.4776182862306,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67898937344,
+    "gtt_mib": 56511,
+    "vm_rss_bytes": 2565718016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-031",
+   "nll_sum": 3436.5205352345783,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67903852544,
+    "gtt_mib": 56517,
+    "vm_rss_bytes": 2561699840,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-032",
+   "nll_sum": 3318.148966384082,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67441020928,
+    "gtt_mib": 56523,
+    "vm_rss_bytes": 2561699840,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-033",
+   "nll_sum": 3936.690164946046,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67400945664,
+    "gtt_mib": 56529,
+    "vm_rss_bytes": 2561699840,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-034",
+   "nll_sum": 3625.6372006315687,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67499102208,
+    "gtt_mib": 56535,
+    "vm_rss_bytes": 2561699840,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-035",
+   "nll_sum": 4128.63946071776,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67924746240,
+    "gtt_mib": 56541,
+    "vm_rss_bytes": 2561699840,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-036",
+   "nll_sum": 2932.0266837967683,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 68155076608,
+    "gtt_mib": 56547,
+    "vm_rss_bytes": 2561622016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-037",
+   "nll_sum": 2925.277976451865,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67938308096,
+    "gtt_mib": 56553,
+    "vm_rss_bytes": 2561622016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-038",
+   "nll_sum": 3086.141707419122,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67387355136,
+    "gtt_mib": 56559,
+    "vm_rss_bytes": 2561622016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-039",
+   "nll_sum": 2810.8978362580638,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67798597632,
+    "gtt_mib": 56565,
+    "vm_rss_bytes": 2561622016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-040",
+   "nll_sum": 3399.0198835940937,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67864162304,
+    "gtt_mib": 56571,
+    "vm_rss_bytes": 2561622016,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-041",
+   "nll_sum": 4042.7198608293456,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67864268800,
+    "gtt_mib": 56577,
+    "vm_rss_bytes": 2562207744,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-042",
+   "nll_sum": 5212.286613557975,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67422343168,
+    "gtt_mib": 56583,
+    "vm_rss_bytes": 2562207744,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-043",
+   "nll_sum": 5443.613977928237,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67862298624,
+    "gtt_mib": 56589,
+    "vm_rss_bytes": 2562207744,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-044",
+   "nll_sum": 4906.152048320822,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67714826240,
+    "gtt_mib": 56595,
+    "vm_rss_bytes": 2562207744,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-045",
+   "nll_sum": 4677.369307577936,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67304640512,
+    "gtt_mib": 56601,
+    "vm_rss_bytes": 2562207744,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-046",
+   "nll_sum": 4627.897756918907,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67300675584,
+    "gtt_mib": 56607,
+    "vm_rss_bytes": 2562867200,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-047",
+   "nll_sum": 4591.623785213252,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67416604672,
+    "gtt_mib": 56613,
+    "vm_rss_bytes": 2562867200,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-048",
+   "nll_sum": 4939.439254974301,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67494498304,
+    "gtt_mib": 56619,
+    "vm_rss_bytes": 2562871296,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-049",
+   "nll_sum": 3673.4561149873152,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67432218624,
+    "gtt_mib": 56625,
+    "vm_rss_bytes": 2562871296,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-050",
+   "nll_sum": 4828.427770723395,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67404492800,
+    "gtt_mib": 56631,
+    "vm_rss_bytes": 2562871296,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-051",
+   "nll_sum": 3673.787587669752,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67444256768,
+    "gtt_mib": 56637,
+    "vm_rss_bytes": 2562871296,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-052",
+   "nll_sum": 3537.5245374693272,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67399512064,
+    "gtt_mib": 56643,
+    "vm_rss_bytes": 2563612672,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-053",
+   "nll_sum": 3472.791510896088,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67379277824,
+    "gtt_mib": 56649,
+    "vm_rss_bytes": 2563612672,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-054",
+   "nll_sum": 3171.4880985583536,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67773292544,
+    "gtt_mib": 56655,
+    "vm_rss_bytes": 2563612672,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-055",
+   "nll_sum": 3560.051559337997,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67323199488,
+    "gtt_mib": 56661,
+    "vm_rss_bytes": 2563612672,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-056",
+   "nll_sum": 3063.8086632283557,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67721482240,
+    "gtt_mib": 56667,
+    "vm_rss_bytes": 2563612672,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-057",
+   "nll_sum": 3195.0912852885604,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67386150912,
+    "gtt_mib": 56673,
+    "vm_rss_bytes": 2563612672,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-058",
+   "nll_sum": 3152.201408274708,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67585654784,
+    "gtt_mib": 56679,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-059",
+   "nll_sum": 3547.5638782080405,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67209068544,
+    "gtt_mib": 56685,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-060",
+   "nll_sum": 4288.112161556619,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67287949312,
+    "gtt_mib": 56691,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-061",
+   "nll_sum": 4753.307752045741,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67238793216,
+    "gtt_mib": 56697,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-062",
+   "nll_sum": 4856.286251332183,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67622428672,
+    "gtt_mib": 56703,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-063",
+   "nll_sum": 5216.283524763585,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67272855552,
+    "gtt_mib": 56709,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-064",
+   "nll_sum": 3223.849030322839,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67296374784,
+    "gtt_mib": 56715,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-065",
+   "nll_sum": 4093.6701486700276,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67145650176,
+    "gtt_mib": 56721,
+    "vm_rss_bytes": 2564448256,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-066",
+   "nll_sum": 4039.1653295567994,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66422263808,
+    "gtt_mib": 56727,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-067",
+   "nll_sum": 3651.512076637375,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66666565632,
+    "gtt_mib": 56733,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-068",
+   "nll_sum": 4013.7570038012555,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66957877248,
+    "gtt_mib": 56739,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-069",
+   "nll_sum": 3995.4128245168026,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67026636800,
+    "gtt_mib": 56745,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-070",
+   "nll_sum": 3477.119179840459,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67210625024,
+    "gtt_mib": 56751,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-071",
+   "nll_sum": 3674.245242854114,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66969165824,
+    "gtt_mib": 56757,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-072",
+   "nll_sum": 4747.461488462079,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67255922688,
+    "gtt_mib": 56763,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-073",
+   "nll_sum": 4747.243946835637,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67261689856,
+    "gtt_mib": 56769,
+    "vm_rss_bytes": 2565386240,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-074",
+   "nll_sum": 3652.2455391380345,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67060690944,
+    "gtt_mib": 56775,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-075",
+   "nll_sum": 4082.0034289963037,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67660886016,
+    "gtt_mib": 56781,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-076",
+   "nll_sum": 4004.277760606835,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67204239360,
+    "gtt_mib": 56787,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-077",
+   "nll_sum": 4224.788430248222,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67073490944,
+    "gtt_mib": 56793,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-078",
+   "nll_sum": 4201.482262192271,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67206893568,
+    "gtt_mib": 56799,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-079",
+   "nll_sum": 4366.1306457185865,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67099504640,
+    "gtt_mib": 56805,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-080",
+   "nll_sum": 4702.948227677041,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67257610240,
+    "gtt_mib": 56811,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-081",
+   "nll_sum": 3404.5392759638244,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67338027008,
+    "gtt_mib": 56817,
+    "vm_rss_bytes": 2566443008,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-082",
+   "nll_sum": 3445.4949708053955,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67192586240,
+    "gtt_mib": 56823,
+    "vm_rss_bytes": 2565996544,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-083",
+   "nll_sum": 3742.194308285916,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67379822592,
+    "gtt_mib": 56829,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-084",
+   "nll_sum": 3754.3643795561848,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67249401856,
+    "gtt_mib": 56835,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-085",
+   "nll_sum": 4147.62852832892,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67181981696,
+    "gtt_mib": 56841,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-086",
+   "nll_sum": 3514.3219299114407,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67201900544,
+    "gtt_mib": 56847,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-087",
+   "nll_sum": 3886.721952261946,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67057295360,
+    "gtt_mib": 56853,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-088",
+   "nll_sum": 4650.009205381439,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67140022272,
+    "gtt_mib": 56859,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-089",
+   "nll_sum": 4091.9735680759477,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67128258560,
+    "gtt_mib": 56865,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-090",
+   "nll_sum": 4685.25454198674,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67497177088,
+    "gtt_mib": 56871,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-091",
+   "nll_sum": 5662.623802034154,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67007963136,
+    "gtt_mib": 56877,
+    "vm_rss_bytes": 2567184384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-092",
+   "nll_sum": 5486.813062045622,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67037569024,
+    "gtt_mib": 56883,
+    "vm_rss_bytes": 2566934528,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-093",
+   "nll_sum": 4901.992468869037,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67383451648,
+    "gtt_mib": 56889,
+    "vm_rss_bytes": 2568302592,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-094",
+   "nll_sum": 5105.013339558676,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67100213248,
+    "gtt_mib": 56895,
+    "vm_rss_bytes": 2568253440,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-095",
+   "nll_sum": 5230.0429895670095,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67059011584,
+    "gtt_mib": 56901,
+    "vm_rss_bytes": 2568253440,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-096",
+   "nll_sum": 4283.270414302165,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66997821440,
+    "gtt_mib": 56907,
+    "vm_rss_bytes": 2568208384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-097",
+   "nll_sum": 4534.898629599643,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67492732928,
+    "gtt_mib": 56913,
+    "vm_rss_bytes": 2568208384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-098",
+   "nll_sum": 4373.566386292559,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67106009088,
+    "gtt_mib": 56919,
+    "vm_rss_bytes": 2568208384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-099",
+   "nll_sum": 4512.2943399326505,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67352166400,
+    "gtt_mib": 56925,
+    "vm_rss_bytes": 2568208384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-100",
+   "nll_sum": 3172.4934095072613,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67386855424,
+    "gtt_mib": 56931,
+    "vm_rss_bytes": 2568208384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-101",
+   "nll_sum": 4570.103275356845,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67416248320,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2568208384,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-102",
+   "nll_sum": 4626.409290917516,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66963894272,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2568204288,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-103",
+   "nll_sum": 4323.995501128622,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67336466432,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2568204288,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-104",
+   "nll_sum": 4368.725119268498,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67393003520,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2568204288,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-105",
+   "nll_sum": 4149.435415554575,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67341348864,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-106",
+   "nll_sum": 5029.769772648322,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67094306816,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-107",
+   "nll_sum": 4208.151660232445,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67071504384,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-108",
+   "nll_sum": 4286.723627824279,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67314012160,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-109",
+   "nll_sum": 4222.01095298903,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67199930368,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-110",
+   "nll_sum": 3875.7185030296673,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67056074752,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-111",
+   "nll_sum": 3935.8198172161838,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67020562432,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569707520,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-112",
+   "nll_sum": 3377.6974249376844,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67464294400,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569723904,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-113",
+   "nll_sum": 4698.2257763208645,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66926850048,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569740288,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-114",
+   "nll_sum": 3977.635129862243,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66885062656,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569773056,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-115",
+   "nll_sum": 4533.7267980856495,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66894368768,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569773056,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-116",
+   "nll_sum": 4790.588364615552,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66983526400,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569773056,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-117",
+   "nll_sum": 3693.1163186664726,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67138920448,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2569773056,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-118",
+   "nll_sum": 3608.9358515638696,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66980466688,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-119",
+   "nll_sum": 4575.111070600376,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67025088512,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-120",
+   "nll_sum": 4270.96618085903,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66923614208,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-121",
+   "nll_sum": 3698.0776371242428,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67215175680,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-122",
+   "nll_sum": 3731.458694614681,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67287916544,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-123",
+   "nll_sum": 4195.387550167253,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67500666880,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-124",
+   "nll_sum": 4418.3071459020875,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67022585856,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-125",
+   "nll_sum": 4244.63854622148,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67008663552,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-126",
+   "nll_sum": 4498.958431433792,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67112357888,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-127",
+   "nll_sum": 3758.30853914209,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67298066432,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-128",
+   "nll_sum": 4086.958726705632,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67103092736,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-129",
+   "nll_sum": 3884.2122547902077,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67012689920,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-130",
+   "nll_sum": 4259.834020229991,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66967154688,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-131",
+   "nll_sum": 3777.631669365054,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66997260288,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-132",
+   "nll_sum": 4140.28540711552,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67114631168,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2571468800,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-133",
+   "nll_sum": 4390.275876485252,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67497902080,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573369344,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-134",
+   "nll_sum": 4408.1248939258685,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66882801664,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-135",
+   "nll_sum": 3840.0011899191213,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67210686464,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573402112,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-136",
+   "nll_sum": 3101.3708241027007,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67087618048,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573402112,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-137",
+   "nll_sum": 3326.3372303497526,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67386335232,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573402112,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-138",
+   "nll_sum": 4688.723671109268,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67862085632,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-139",
+   "nll_sum": 5300.149829331441,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67493588992,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-140",
+   "nll_sum": 4402.177938678514,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66930147328,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-141",
+   "nll_sum": 4175.335311165308,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66898608128,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-142",
+   "nll_sum": 4394.627793979251,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67185483776,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-143",
+   "nll_sum": 4403.177105289906,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67173498880,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "wikitext-144",
+   "nll_sum": 4433.6327608699,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67458994176,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-00",
+   "nll_sum": 1811.7350751825948,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67294072832,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-01",
+   "nll_sum": 1523.264741860338,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66997227520,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-02",
+   "nll_sum": 1595.9612921275284,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67030843392,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2573385728,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-03",
+   "nll_sum": 1474.9837830070717,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66909249536,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575527936,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-04",
+   "nll_sum": 1805.9600770196473,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66087464960,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575527936,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-05",
+   "nll_sum": 1945.311760302869,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66265710592,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575527936,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-06",
+   "nll_sum": 1067.0897826421417,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66917707776,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575527936,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-07",
+   "nll_sum": 2050.061537265487,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66537472000,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575527936,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-08",
+   "nll_sum": 1976.1183858223396,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66643013632,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575527936,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-09",
+   "nll_sum": 1761.165459333548,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66851672064,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575560704,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-10",
+   "nll_sum": 1333.7547168226906,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67175747584,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575560704,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-11",
+   "nll_sum": 1028.7101925343397,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67366649856,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-12",
+   "nll_sum": 1520.9138952305038,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66958946304,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-13",
+   "nll_sum": 634.8164438776521,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67027562496,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-14",
+   "nll_sum": 732.7332621518661,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67205644288,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-15",
+   "nll_sum": 2137.6167695158942,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67061682176,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-16",
+   "nll_sum": 2415.386941032896,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67021959168,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-17",
+   "nll_sum": 1913.5413277802256,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67085357056,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-18",
+   "nll_sum": 1593.9609350972955,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66864021504,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2575593472,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-19",
+   "nll_sum": 1591.301376391837,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67062509568,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-20",
+   "nll_sum": 1178.1344844136343,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67049009152,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-21",
+   "nll_sum": 1469.847354612184,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67576221696,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-22",
+   "nll_sum": 1887.9656159807819,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66935451648,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-23",
+   "nll_sum": 1271.6298695043458,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67036798976,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-24",
+   "nll_sum": 1923.907685242856,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67450236928,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-25",
+   "nll_sum": 2047.5912722066705,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67173634048,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-26",
+   "nll_sum": 727.9490965717566,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66956255232,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-27",
+   "nll_sum": 1573.1008383860926,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67422150656,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-28",
+   "nll_sum": 947.0713326998617,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67445366784,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-29",
+   "nll_sum": 1781.13970029456,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67426213888,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-30",
+   "nll_sum": 1907.5117402784815,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 66856214528,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578001920,
+    "device_reserved_bytes": 20921188352
+   }
+  },
+  {
+   "id": "code-31",
+   "nll_sum": 811.9077215399126,
+   "tokens": 2047,
+   "host": {
+    "free_bytes": 67037655040,
+    "gtt_mib": 56935,
+    "vm_rss_bytes": 2578034688,
+    "device_reserved_bytes": 20921188352
+   }
+  }
+ ],
+ "memory": {
+  "declared": {
+   "table": 16640372736,
+   "residents": 3518491160,
+   "transient": 1017118720,
+   "pool": 651755520,
+   "caches": 734044160,
+   "states": 64536576,
+   "workspace": 75497472,
+   "allowance": 6442450944,
+   "load_phase": 39723196416,
+   "serve_phase": 29144267288,
+   "peak_bytes": 39723196416
+  },
+  "load": {
+   "host_hwm_bytes": 17527705600,
+   "device_max_reserved_bytes": 20615004160
+  },
+  "serve": {
+   "device_max_reserved_bytes": 23246929920
+  },
+  "status": {
+   "vm_hwm": 17527705600,
+   "rss_anon": 1739530240,
+   "rss_file": 699170816,
+   "rss_shmem": 139333632
+  },
+  "gtt_limit_mib": 63256,
+  "neighbor_limit_mib": 39612,
+  "guard": {
+   "n": 360,
+   "all_ok": true,
+   "min_free_bytes": 57514921984,
+   "max_gtt_mib": 59009,
+   "preflight_free_bytes": 78959779840,
+   "preflight_gtt_mib": 38629
+  }
+ },
+ "ledger": {
+  "record_reads": 2621825,
+  "record_bytes": 6701133004800,
+  "decode_max_reads": 0,
+  "ledger_equals_loader": true
+ }
+}

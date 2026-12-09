@@ -1,0 +1,29 @@
+{
+ "status": "ok",
+ "count": 42,
+ "generated": 42,
+ "skipped": 0,
+ "guard": {
+  "n": 45,
+  "all_ok": true,
+  "min_free_bytes": 89943957504,
+  "max_gtt_mib": 35894,
+  "preflight_free_bytes": 91495886848,
+  "preflight_gtt_mib": 35894
+ },
+ "env": {
+  "transformers_version": "5.26.0",
+  "modeling_sha256": "c9631783e2a1ed9719a325a7a681f19b4e53b3763eaf943bc18d40e5ee0ed164",
+  "torch": "2.14.0a0+rocm7.15.0a20260721",
+  "offline_env": {
+   "HF_HUB_OFFLINE": "1",
+   "TRANSFORMERS_OFFLINE": "1"
+  },
+  "checkpoint_index_sha256": "0e83dee470bca51ebfd44394ac57cd7136e3ce497660af7c47c171348242e947"
+ },
+ "threads": 4,
+ "offline_env": {
+  "HF_HUB_OFFLINE": "1",
+  "TRANSFORMERS_OFFLINE": "1"
+ }
+}

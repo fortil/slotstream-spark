@@ -1,0 +1,3 @@
+health: mem_avail_mib=87622 cpu_c=48.1 gpu_c=45.0 gtt_used_mib=35894 load1=3.73
+toolcall: FAIL (tf_name_value:high: 1 divergences)
+health: mem_avail_mib=87540 cpu_c=48.5 gpu_c=45.0 gtt_used_mib=35894 load1=3.73

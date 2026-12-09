@@ -1,0 +1,83 @@
+{
+ "label": "familias-qwen4-gate-memory",
+ "floor_bytes": 12884901888,
+ "declared_peak_bytes": 39723196416,
+ "guard_min_mem_available": 52608098304,
+ "gtt_limit_mib": 63256,
+ "neighbor_limit_mib": 39612,
+ "cases": [
+  {
+   "name": "preflight_mem_accept",
+   "value": 51375096,
+   "unit": "kB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "name": "preflight_mem_refuse",
+   "value": 51375095,
+   "unit": "kB",
+   "expected": "refuse(75)",
+   "observed": "refuse(75)",
+   "ok": true
+  },
+  {
+   "name": "neighbor_accept",
+   "value": 39612,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "name": "neighbor_refuse",
+   "value": 39613,
+   "unit": "MiB",
+   "expected": "refuse(75)",
+   "observed": "refuse(75)",
+   "ok": true
+  },
+  {
+   "name": "guard_preflight_over_neighbor_limit",
+   "value": 39613,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "name": "checkpoint_gtt_pass",
+   "value": 63256,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "name": "checkpoint_gtt_cut",
+   "value": 63257,
+   "unit": "MiB",
+   "expected": "cut(76)",
+   "observed": "cut(76)",
+   "ok": true
+  },
+  {
+   "name": "checkpoint_floor_pass",
+   "value": 12582912,
+   "unit": "kB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "name": "checkpoint_floor_cut",
+   "value": 12582911,
+   "unit": "kB",
+   "expected": "cut(76)",
+   "observed": "cut(76)",
+   "ok": true
+  }
+ ],
+ "all_ok": true
+}

@@ -1,0 +1,2 @@
+health: mem_avail_mib=75718 cpu_c=75.9 gpu_c=77.0 gtt_used_mib=38625 load1=5.23
+health: mem_avail_mib=68222 cpu_c=65.4 gpu_c=56.0 gtt_used_mib=55907 load1=3.08

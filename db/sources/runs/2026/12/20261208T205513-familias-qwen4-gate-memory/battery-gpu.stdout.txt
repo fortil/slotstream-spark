@@ -1,0 +1,34 @@
+health: mem_avail_mib=87257 cpu_c=42.4 gpu_c=41.0 gtt_used_mib=35894 load1=1.00
+..UMA-PROBE {"vm_rss_delta_bytes": 0, "vm_hwm_delta_bytes": 0, "mem_available_delta_bytes": -1077936128, "gtt_delta_mib": 1024}
+.                                                                      [100%]
+=============================== warnings summary ===============================
+tests/t0/families/test_qwen4_gates_gpu.py: 67 warnings
+  /opt/venv/lib64/python3.13/site-packages/triton/compiler/code_generator.py:643: DeprecationWarning: AnnAssign.__init__ missing 1 required positional argument: 'simple'. This will become an error in Python 3.15.
+    init_node = ast.AnnAssign(target=st_target, value=default_value, annotation=annotation)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+___________________ test_quality_engine_on_the_torch_backend ___________________
+----------------------------- Captured stderr call -----------------------------
+In file included from /usr/include/python3.13/pyconfig.h:6,
+                 from /usr/include/python3.13/Python.h:14,
+                 from /tmp/tmpo4kfthf5/hip_utils.c:5:
+/usr/include/python3.13/pyconfig-64.h:1972:9: warning: ‘_POSIX_C_SOURCE’ redefined
+ 1972 | #define _POSIX_C_SOURCE 200809L
+      |         ^~~~~~~~~~~~~~~
+In file included from /usr/include/bits/libc-header-start.h:33,
+                 from /usr/include/stdint.h:26,
+                 from /usr/lib/gcc/x86_64-redhat-linux/16/include/stdint.h:11,
+                 from /opt/venv/lib/python3.13/site-packages/triton/backends/amd/include/hip/hip_runtime.h:48,
+                 from /tmp/tmpo4kfthf5/hip_utils.c:2:
+/usr/include/features.h:319:10: note: this is the location of the previous definition
+  319 | # define _POSIX_C_SOURCE        202405L
+      |          ^~~~~~~~~~~~~~~
+warning: xnack 'Off' was requested for a processor that does not support it!
+warning: xnack 'Off' was requested for a processor that does not support it!
+=========================== short test summary info ============================
+PASSED tests/t0/families/test_qwen4_gates_gpu.py::test_quality_engine_on_the_torch_backend
+PASSED tests/t0/families/test_qwen4_gates_gpu.py::test_toolcall_engine_halves_on_the_torch_backend
+PASSED tests/t0/families/test_qwen4_gates_gpu.py::test_uma_probe_one_gib_allocation
+3 passed, 67 warnings in 49.30s
+health: mem_avail_mib=87260 cpu_c=51.6 gpu_c=43.0 gtt_used_mib=35894 load1=2.24

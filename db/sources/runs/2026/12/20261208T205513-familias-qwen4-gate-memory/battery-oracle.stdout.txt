@@ -1,0 +1,20 @@
+health: mem_avail_mib=87283 cpu_c=43.0 gpu_c=42.0 gtt_used_mib=35894 load1=1.09
+......sssss                                                              [100%]
+==================================== PASSES ====================================
+_______________________ test_plan_refuses_a_bad_payload ________________________
+----------------------------- Captured stderr call -----------------------------
+oracle_bf16: refused: sequences file is not qwen4-gate-sequences-v1
+=========================== short test summary info ============================
+PASSED tests/t0/families/test_qwen4_oracle_bf16.py::test_importing_the_tool_pulls_in_no_torch_or_transformers
+PASSED tests/t0/families/test_qwen4_oracle_bf16.py::test_plan_equals_score_plan_and_keeps_host_out_of_device
+PASSED tests/t0/families/test_qwen4_oracle_bf16.py::test_plan_refuses_a_bad_payload
+PASSED tests/t0/families/test_qwen4_oracle_bf16.py::test_score_and_generate_exit_2_without_torch[score]
+PASSED tests/t0/families/test_qwen4_oracle_bf16.py::test_score_and_generate_exit_2_without_torch[generate]
+PASSED tests/t0/families/test_qwen4_oracle_bf16.py::test_offline_variables_are_set_not_defaulted
+SKIPPED [1] tests/t0/families/test_qwen4_oracle_bf16.py:160: the oracle pins transformers 5.26.0, installed 5.15.0
+SKIPPED [1] tests/t0/families/test_qwen4_oracle_bf16.py:171: the oracle pins transformers 5.26.0, installed 5.15.0
+SKIPPED [1] tests/t0/families/test_qwen4_oracle_bf16.py:187: the oracle pins transformers 5.26.0, installed 5.15.0
+SKIPPED [1] tests/t0/families/test_qwen4_oracle_bf16.py:199: the oracle pins transformers 5.26.0, installed 5.15.0
+SKIPPED [1] tests/t0/families/test_qwen4_oracle_bf16.py:227: the oracle pins transformers 5.26.0, installed 5.15.0
+6 passed, 5 skipped in 3.99s
+health: mem_avail_mib=87097 cpu_c=45.5 gpu_c=42.0 gtt_used_mib=35894 load1=1.16

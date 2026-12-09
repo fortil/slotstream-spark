@@ -1,0 +1,37 @@
+{
+ "label": "familias-qwen4-gate-quality",
+ "verdict": "PASS",
+ "first_failure": null,
+ "failures": [],
+ "bars": {
+  "wikitext_rel_tol": 0.02,
+  "window_rel_tol": 0.02,
+  "code_rel_tol": 0.01,
+  "target_rel": 0.01
+ },
+ "sequences_sha256": "2bdd142f08c808eb25f9210c73c88342e7179607538b3432debca0f396653b90",
+ "claim": "no table rung is claimed: the ladder has not run on Qwen4",
+ "wikitext": {
+  "windows": 145,
+  "tokens": 296815,
+  "ppl_engine": 7.551750602434117,
+  "ppl_oracle": 7.543872626595816,
+  "ratio": 1.001044288023969,
+  "worst_window": {
+   "id": "wikitext-119",
+   "ratio": 0.980467169204695
+  },
+  "target_met": true
+ },
+ "code": {
+  "windows": 32,
+  "tokens": 65504,
+  "ppl_engine": 2.127177121892151,
+  "ppl_oracle": 2.1251892975513975,
+  "ratio": 1.0009353634252929,
+  "worst_window": {
+   "id": "code-12",
+   "ratio": 1.0201711100439086
+  }
+ }
+}

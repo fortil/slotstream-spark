@@ -1,0 +1,3 @@
+health: mem_avail_mib=87727 cpu_c=60.9 gpu_c=52.0 gtt_used_mib=35894 load1=3.02
+{"status": "ok", "generated": 42, "skipped": 0}
+health: mem_avail_mib=87687 cpu_c=48.1 gpu_c=45.0 gtt_used_mib=35894 load1=3.73

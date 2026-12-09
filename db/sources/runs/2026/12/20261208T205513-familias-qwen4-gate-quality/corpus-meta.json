@@ -1,0 +1,34 @@
+{
+ "label": "familias-qwen4-gate-quality",
+ "sequences_sha256": "2bdd142f08c808eb25f9210c73c88342e7179607538b3432debca0f396653b90",
+ "wikitext": {
+  "rows_sha256": "5c8877eeabb3b8afc09f8ec35194fdac8c55acaa25de738d27000876d7c73e4c",
+  "ids_sha256": "e65198947ecb06833dcd69e042e406f52945dcc88073621d52c3e8e54a4d8e55",
+  "tokens_total": 297193,
+  "windows_available": 145,
+  "windows_scored": 145
+ },
+ "code": {
+  "rows_sha256": "e42328bdcb551c491255898c5b7fc8e1b643fc235ef8052f6f3833cbcaea34a0",
+  "ids_sha256": "f2fd38c159c757fadd355130ff2828cade67680225f7edc6e5c08c4d96752600",
+  "tokens_total": 124452,
+  "windows_available": 60,
+  "windows_scored": 32,
+  "seed": 5,
+  "kinds": {
+   "py": {
+    "files": 30,
+    "chars": 211743,
+    "tokens_scored": 21922
+   },
+   "json": {
+    "files": 19,
+    "chars": 198417,
+    "tokens_scored": 43614
+   }
+  },
+  "roots": [
+   "site-packages"
+  ]
+ }
+}

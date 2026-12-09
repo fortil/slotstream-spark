@@ -1,0 +1,8 @@
+health: mem_avail_mib=87257 cpu_c=51.1 gpu_c=43.0 gtt_used_mib=35894 load1=2.24
+Collecting transformers==5.26.0
+  Downloading transformers-5.26.0-py3-none-any.whl.metadata (27 kB)
+Downloading transformers-5.26.0-py3-none-any.whl (14.0 MB)
+   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 14.0/14.0 MB 30.6 MB/s  0:00:00
+Installing collected packages: transformers
+Successfully installed transformers-5.26.0
+health: mem_avail_mib=87269 cpu_c=47.5 gpu_c=43.0 gtt_used_mib=35894 load1=2.13

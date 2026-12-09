@@ -1,0 +1,3 @@
+health: mem_avail_mib=87094 cpu_c=45.5 gpu_c=43.0 gtt_used_mib=35894 load1=1.16
+{"status": "ok", "sequences": 177, "sha256": "2bdd142f08c808eb25f9210c73c88342e7179607538b3432debca0f396653b90"}
+health: mem_avail_mib=87172 cpu_c=47.5 gpu_c=43.0 gtt_used_mib=35894 load1=1.16

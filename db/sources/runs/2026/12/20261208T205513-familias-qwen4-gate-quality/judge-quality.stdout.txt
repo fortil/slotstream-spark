@@ -1,0 +1,3 @@
+health: mem_avail_mib=87686 cpu_c=48.0 gpu_c=45.0 gtt_used_mib=35894 load1=3.73
+quality: PASS
+health: mem_avail_mib=87631 cpu_c=48.1 gpu_c=45.0 gtt_used_mib=35894 load1=3.73

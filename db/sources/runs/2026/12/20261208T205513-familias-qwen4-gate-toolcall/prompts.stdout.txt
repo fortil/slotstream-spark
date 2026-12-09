@@ -1,0 +1,3 @@
+health: mem_avail_mib=87159 cpu_c=47.2 gpu_c=43.0 gtt_used_mib=35894 load1=1.16
+{"status": "ok", "tf": 42, "free": 42, "sha256_tf": "6608e31214b14de879a1293038c5dc34db6516e8156b6fbef3aa882336ddcf97", "sha256_free": "d4407c6f069a87481bcca218bb41f898cb46815e2d546118f4ecab68973d8421"}
+health: mem_avail_mib=87102 cpu_c=47.1 gpu_c=43.0 gtt_used_mib=35894 load1=1.16

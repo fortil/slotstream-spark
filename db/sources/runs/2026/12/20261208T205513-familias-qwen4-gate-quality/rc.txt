@@ -1,0 +1,17 @@
+battery-gpu rc=0
+oracle-deps rc=0
+battery-oracle rc=1
+battery-oracle rc=0
+corpus rc=0
+prompts rc=0
+oracle-score rc=2
+oracle-score rc=2
+oracle-score rc=0
+engine-quality rc=0
+engine-tf rc=0
+engine-free rc=0
+oracle-generate rc=0
+judge-quality rc=0
+judge-toolcall rc=1
+threshold rc=0
+judge-memory rc=0

@@ -1,0 +1,193 @@
+{
+ "label": "familias-qwen4-gate-memory",
+ "verdict": "PASS",
+ "first_failure": null,
+ "failures": [],
+ "bars": {
+  "leak_bound_mib": 2048,
+  "floor_bytes": 12884901888,
+  "neighbor_limit_mib": 39612
+ },
+ "threshold": {
+  "all_ok": true,
+  "cases": [
+   {
+    "name": "preflight_mem_accept",
+    "value": 51375096,
+    "unit": "kB",
+    "expected": "pass",
+    "observed": "pass",
+    "ok": true
+   },
+   {
+    "name": "preflight_mem_refuse",
+    "value": 51375095,
+    "unit": "kB",
+    "expected": "refuse(75)",
+    "observed": "refuse(75)",
+    "ok": true
+   },
+   {
+    "name": "neighbor_accept",
+    "value": 39612,
+    "unit": "MiB",
+    "expected": "pass",
+    "observed": "pass",
+    "ok": true
+   },
+   {
+    "name": "neighbor_refuse",
+    "value": 39613,
+    "unit": "MiB",
+    "expected": "refuse(75)",
+    "observed": "refuse(75)",
+    "ok": true
+   },
+   {
+    "name": "guard_preflight_over_neighbor_limit",
+    "value": 39613,
+    "unit": "MiB",
+    "expected": "pass",
+    "observed": "pass",
+    "ok": true
+   },
+   {
+    "name": "checkpoint_gtt_pass",
+    "value": 63256,
+    "unit": "MiB",
+    "expected": "pass",
+    "observed": "pass",
+    "ok": true
+   },
+   {
+    "name": "checkpoint_gtt_cut",
+    "value": 63257,
+    "unit": "MiB",
+    "expected": "cut(76)",
+    "observed": "cut(76)",
+    "ok": true
+   },
+   {
+    "name": "checkpoint_floor_pass",
+    "value": 12582912,
+    "unit": "kB",
+    "expected": "pass",
+    "observed": "pass",
+    "ok": true
+   },
+   {
+    "name": "checkpoint_floor_cut",
+    "value": 12582911,
+    "unit": "kB",
+    "expected": "cut(76)",
+    "observed": "cut(76)",
+    "ok": true
+   }
+  ]
+ },
+ "processes": [
+  {
+   "process": "engine-quality",
+   "declared_peak_bytes": 39723196416,
+   "preflight_free_bytes": 78959779840,
+   "min_free_bytes": 57514921984,
+   "host_drop_bytes": 21444857856,
+   "max_gtt_mib": 59009,
+   "gtt_limit_mib": 63256,
+   "preflight_gtt_mib": 38629,
+   "guard_all_ok": true,
+   "load": {
+    "host_hwm_bytes": 17527705600,
+    "device_max_reserved_bytes": 20615004160
+   },
+   "serve": {
+    "device_max_reserved_bytes": 23246929920
+   },
+   "status": {
+    "vm_hwm": 17527705600,
+    "rss_anon": 1739530240,
+    "rss_file": 699170816,
+    "rss_shmem": 139333632
+   },
+   "declared_load_phase": 39723196416,
+   "declared_serve_phase": 29144267288,
+   "samples": 177
+  },
+  {
+   "process": "engine-tf",
+   "declared_peak_bytes": 39723196416,
+   "preflight_free_bytes": 91083677696,
+   "min_free_bytes": 66177597440,
+   "host_drop_bytes": 24906080256,
+   "max_gtt_mib": 57453,
+   "gtt_limit_mib": 63256,
+   "preflight_gtt_mib": 35898,
+   "guard_all_ok": true,
+   "load": {
+    "host_hwm_bytes": 17521815552,
+    "device_max_reserved_bytes": 20615004160
+   },
+   "serve": {
+    "device_max_reserved_bytes": 22691184640
+   },
+   "status": {
+    "vm_hwm": 17521815552,
+    "rss_anon": 1559273472,
+    "rss_file": 634183680,
+    "rss_shmem": 138072064
+   },
+   "declared_load_phase": 39723196416,
+   "declared_serve_phase": 29144267288,
+   "samples": 42
+  },
+  {
+   "process": "engine-free",
+   "declared_peak_bytes": 39723196416,
+   "preflight_free_bytes": 90897596416,
+   "min_free_bytes": 65991712768,
+   "host_drop_bytes": 24905883648,
+   "max_gtt_mib": 58015,
+   "gtt_limit_mib": 63256,
+   "preflight_gtt_mib": 35898,
+   "guard_all_ok": true,
+   "load": {
+    "host_hwm_bytes": 17525567488,
+    "device_max_reserved_bytes": 20615004160
+   },
+   "serve": {
+    "device_max_reserved_bytes": 22456303616
+   },
+   "status": {
+    "vm_hwm": 17525567488,
+    "rss_anon": 1602965504,
+    "rss_file": 712638464,
+    "rss_shmem": 138362880
+   },
+   "declared_load_phase": 39723196416,
+   "declared_serve_phase": 29144267288,
+   "samples": 42
+  }
+ ],
+ "leak_from": "engine-quality",
+ "leak": {
+  "samples": 177,
+  "rss_growth_mib": 11.25390625,
+  "device_growth_mib": 0.0,
+  "own_growth_mib": 11.25390625,
+  "host_mem_drop_mib": 1421.1953125,
+  "host_gtt_growth_mib": 604,
+  "external_mem_drift_mib": 1409.94140625,
+  "external_gtt_drift_mib": 604.0
+ },
+ "env": {
+  "device_key": "gfx1151",
+  "manifest_sha256": "e400654b10b868f6b8398e567613420fd975b68c407cc78aeade5558545d29ca",
+  "modeling_sha256": "c9631783e2a1ed9719a325a7a681f19b4e53b3763eaf943bc18d40e5ee0ed164",
+  "mode": "torch",
+  "torch": "2.14.0a0+rocm7.15.0a20260721",
+  "triton": "3.8.0+git4774139f.rocm7.15.0a20260721",
+  "hip": "7.15.0",
+  "gcn_arch": "gfx1151",
+  "block_m": 8
+ }
+}

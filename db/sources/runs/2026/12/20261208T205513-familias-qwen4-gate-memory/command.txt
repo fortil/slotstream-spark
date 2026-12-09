@@ -1,0 +1,5 @@
+stamp=20261208T205513
+image=slotstream-amd:local
+chain=bash tools/amd/gates_chain_qwen4.sh <tree> <models-dir> <artifact-name> <checkpoint-name> <window-dir> <cap-root>
+window_a=--until engine-free
+window_b=--from oracle-generate
