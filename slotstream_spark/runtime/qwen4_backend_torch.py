@@ -61,8 +61,11 @@ class _TorchState:
 class TorchBackend:
     """GPU activations are bf16; routed and shared expert outputs and logits stay fp32."""
 
-    def __init__(self, device="cuda"):
+    def __init__(self, device="cuda", *, weights_bf16=False):
         self.device = device
+        # Diagnostic switch of the ablation tool: round the top-k routing weights through bf16
+        # like the official path. False keeps the production call of `route` untouched.
+        self.weights_bf16 = bool(weights_bf16)
         self.loader = None
         self.spec = None
         self.geo = None
@@ -236,6 +239,8 @@ class TorchBackend:
 
     # --- MoE and outputs ---------------------------------------------------------------------------------
     def route(self, logits):
+        if self.weights_bf16:
+            return qwen4_ops.route(logits, self.spec.top_k, weights_bf16=True)
         return qwen4_ops.route(logits, self.spec.top_k)
 
     def ids_to_host(self, ids):
