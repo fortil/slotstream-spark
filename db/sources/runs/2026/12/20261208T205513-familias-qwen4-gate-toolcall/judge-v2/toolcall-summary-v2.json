@@ -1,0 +1,1438 @@
+{
+ "label": "familias-qwen4-gate-toolcall",
+ "rule": "v2",
+ "verdict": "FAIL",
+ "first_failure": "tf_decisive:off: 1 decisive divergences",
+ "failures": [
+  "tf_decisive:off: 1 decisive divergences",
+  "free_run:off:free-p20-off: precision"
+ ],
+ "bars": {
+  "tf_agreement_min": 0.95,
+  "name_divergences_max": 0,
+  "decisive_divergences_max": 0,
+  "frozen_spread": 0.0088,
+  "threshold_factor": 2.0,
+  "pin_slack": 2,
+  "free_run_passed": 21
+ },
+ "tf": {
+  "high": {
+   "sequences": 21,
+   "positions": 1140,
+   "agree": 1135,
+   "agreement": 0.9956140350877193,
+   "name_value_divergences": 1,
+   "divergence_positions": [
+    {
+     "id": "tf-p19-high",
+     "position": 705,
+     "kind": "value",
+     "margin": 0.25,
+     "threshold": 0.35200000000000004,
+     "decisive": false,
+     "gap": 0.25,
+     "in_band": true
+    }
+   ],
+   "decisive_divergences": 0,
+   "out_of_band": 0,
+   "pins": [
+    {
+     "id": "tf-p19-high",
+     "name_value": 9,
+     "decisive": 8,
+     "ok": true
+    }
+   ]
+  },
+  "off": {
+   "sequences": 21,
+   "positions": 1140,
+   "agree": 1134,
+   "agreement": 0.9947368421052631,
+   "name_value_divergences": 2,
+   "divergence_positions": [
+    {
+     "id": "tf-p06-off",
+     "position": 697,
+     "kind": "value",
+     "margin": 0.375,
+     "threshold": 0.462,
+     "decisive": false,
+     "gap": 0.375,
+     "in_band": true
+    },
+    {
+     "id": "tf-p07-off",
+     "position": 693,
+     "kind": "value",
+     "margin": 0.5,
+     "threshold": 0.451,
+     "decisive": true,
+     "gap": null,
+     "in_band": null
+    }
+   ],
+   "decisive_divergences": 1,
+   "out_of_band": 0,
+   "pins": [
+    {
+     "id": "tf-p06-off",
+     "name_value": 11,
+     "decisive": 10,
+     "ok": true
+    },
+    {
+     "id": "tf-p07-off",
+     "name_value": 8,
+     "decisive": 8,
+     "ok": true
+    }
+   ]
+  }
+ },
+ "free": {
+  "high": {
+   "passed": 21,
+   "total": 21,
+   "no_call": 0,
+   "gate_pass": true
+  },
+  "off": {
+   "passed": 20,
+   "total": 21,
+   "no_call": 0,
+   "gate_pass": false
+  }
+ },
+ "rows": [
+  {
+   "effort": "high",
+   "id": "free-p00-high",
+   "function": "get_weather",
+   "args": [
+    [
+     "city",
+     "Paris"
+    ]
+   ],
+   "content": "<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p01-high",
+   "function": "get_weather",
+   "args": [
+    [
+     "city",
+     "Tokyo"
+    ],
+    [
+     "unit",
+     "fahrenheit"
+    ]
+   ],
+   "content": "<tool_call>\n<function=get_weather>\n<parameter=city>\nTokyo\n</parameter>\n<parameter=unit>\nfahrenheit\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p02-high",
+   "function": "get_weather",
+   "args": [
+    [
+     "city",
+     "Berlin"
+    ],
+    [
+     "unit",
+     "celsius"
+    ]
+   ],
+   "content": "<tool_call>\n<function=get_weather>\n<parameter=city>\nBerlin\n</parameter>\n<parameter=unit>\ncelsius\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p03-high",
+   "function": "create_event",
+   "args": [
+    [
+     "title",
+     "Team Sync"
+    ],
+    [
+     "date",
+     "2026-12-08"
+    ],
+    [
+     "time",
+     "10:00"
+    ],
+    [
+     "duration_minutes",
+     "45"
+    ],
+    [
+     "calendar",
+     "Engineering"
+    ]
+   ],
+   "content": "<tool_call>\n<function=create_event>\n<parameter=title>\nTeam Sync\n</parameter>\n<parameter=date>\n2026-12-08\n</parameter>\n<parameter=time>\n10:00\n</parameter>\n<parameter=duration_minutes>\n45\n</parameter>\n<parameter=calendar>\nEngineering\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p04-high",
+   "function": "create_event",
+   "args": [
+    [
+     "title",
+     "Dentist appointment"
+    ],
+    [
+     "date",
+     "2026-12-15"
+    ],
+    [
+     "time",
+     "09:30"
+    ],
+    [
+     "duration_minutes",
+     "60"
+    ],
+    [
+     "calendar",
+     "personal"
+    ]
+   ],
+   "content": "<tool_call>\n<function=create_event>\n<parameter=title>\nDentist appointment\n</parameter>\n<parameter=date>\n2026-12-15\n</parameter>\n<parameter=time>\n09:30\n</parameter>\n<parameter=duration_minutes>\n60\n</parameter>\n<parameter=calendar>\npersonal\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p05-high",
+   "function": "create_event",
+   "args": [
+    [
+     "title",
+     "Quarterly Review Meeting"
+    ],
+    [
+     "date",
+     "2027-03-03"
+    ],
+    [
+     "time",
+     "14:00"
+    ],
+    [
+     "duration_minutes",
+     "90"
+    ],
+    [
+     "calendar",
+     "Work"
+    ]
+   ],
+   "content": "<tool_call>\n<function=create_event>\n<parameter=title>\nQuarterly Review Meeting\n</parameter>\n<parameter=date>\n2027-03-03\n</parameter>\n<parameter=time>\n14:00\n</parameter>\n<parameter=duration_minutes>\n90\n</parameter>\n<parameter=calendar>\nWork\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p06-high",
+   "function": "calculator",
+   "args": [
+    [
+     "expression",
+     "0.17 * 2450"
+    ]
+   ],
+   "content": "<tool_call>\n<function=calculator>\n<parameter=expression>\n0.17 * 2450\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p07-high",
+   "function": "calculator",
+   "args": [
+    [
+     "expression",
+     "8281 ** 0.5"
+    ]
+   ],
+   "content": "<tool_call>\n<function=calculator>\n<parameter=expression>\n8281 ** 0.5\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p08-high",
+   "function": "calculator",
+   "args": [
+    [
+     "expression",
+     "45 * (128 + 62) / 9"
+    ]
+   ],
+   "content": "<tool_call>\n<function=calculator>\n<parameter=expression>\n45 * (128 + 62) / 9\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p09-high",
+   "function": "convert_currency",
+   "args": [
+    [
+     "amount",
+     "250"
+    ],
+    [
+     "from_currency",
+     "USD"
+    ],
+    [
+     "to_currency",
+     "EUR"
+    ]
+   ],
+   "content": "<tool_call>\n<function=convert_currency>\n<parameter=amount>\n250\n</parameter>\n<parameter=from_currency>\nUSD\n</parameter>\n<parameter=to_currency>\nEUR\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p10-high",
+   "function": "convert_currency",
+   "args": [
+    [
+     "amount",
+     "1500"
+    ],
+    [
+     "from_currency",
+     "JPY"
+    ],
+    [
+     "to_currency",
+     "GBP"
+    ]
+   ],
+   "content": "<tool_call>\n<function=convert_currency>\n<parameter=amount>\n1500\n</parameter>\n<parameter=from_currency>\nJPY\n</parameter>\n<parameter=to_currency>\nGBP\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p11-high",
+   "function": "convert_currency",
+   "args": [
+    [
+     "amount",
+     "75"
+    ],
+    [
+     "from_currency",
+     "EUR"
+    ],
+    [
+     "to_currency",
+     "CAD"
+    ]
+   ],
+   "content": "<tool_call>\n<function=convert_currency>\n<parameter=amount>\n75\n</parameter>\n<parameter=from_currency>\nEUR\n</parameter>\n<parameter=to_currency>\nCAD\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p12-high",
+   "function": "search_files",
+   "args": [
+    [
+     "path",
+     "src/"
+    ],
+    [
+     "pattern",
+     "cache"
+    ],
+    [
+     "glob",
+     "*.py"
+    ]
+   ],
+   "content": "<tool_call>\n<function=search_files>\n<parameter=path>\nsrc/\n</parameter>\n<parameter=pattern>\ncache\n</parameter>\n<parameter=glob>\n*.py\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p13-high",
+   "function": "search_files",
+   "args": [
+    [
+     "path",
+     "docs"
+    ],
+    [
+     "pattern",
+     "rate limit"
+    ]
+   ],
+   "content": "<tool_call>\n<function=search_files>\n<parameter=path>\ndocs\n</parameter>\n<parameter=pattern>\nrate limit\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p14-high",
+   "function": "search_files",
+   "args": [
+    [
+     "path",
+     "config"
+    ],
+    [
+     "pattern",
+     "TODO"
+    ],
+    [
+     "glob",
+     "*.yaml"
+    ]
+   ],
+   "content": "<tool_call>\n<function=search_files>\n<parameter=path>\nconfig\n</parameter>\n<parameter=pattern>\nTODO\n</parameter>\n<parameter=glob>\n*.yaml\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p15-high",
+   "function": "send_email",
+   "args": [
+    [
+     "to",
+     "alice@example.com"
+    ],
+    [
+     "subject",
+     "Weekly report"
+    ],
+    [
+     "body",
+     "Hi Alice,\n\nThe metrics are attached.\n\nBest regards"
+    ]
+   ],
+   "content": "<tool_call>\n<function=send_email>\n<parameter=to>\nalice@example.com\n</parameter>\n<parameter=subject>\nWeekly report\n</parameter>\n<parameter=body>\nHi Alice,\n\nThe metrics are attached.\n\nBest regards\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p16-high",
+   "function": "send_email",
+   "args": [
+    [
+     "to",
+     "bob@example.com"
+    ],
+    [
+     "subject",
+     "Deployment Window"
+    ],
+    [
+     "body",
+     "Deploy is scheduled for Friday 22:00 UTC"
+    ]
+   ],
+   "content": "<tool_call>\n<function=send_email>\n<parameter=to>\nbob@example.com\n</parameter>\n<parameter=subject>\nDeployment Window\n</parameter>\n<parameter=body>\nDeploy is scheduled for Friday 22:00 UTC\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p17-high",
+   "function": "send_email",
+   "args": [
+    [
+     "to",
+     "team@example.org"
+    ],
+    [
+     "subject",
+     "Offsite agenda"
+    ],
+    [
+     "body",
+     "Day 1: planning. Day 2: workshops."
+    ]
+   ],
+   "content": "<tool_call>\n<function=send_email>\n<parameter=to>\nteam@example.org\n</parameter>\n<parameter=subject>\nOffsite agenda\n</parameter>\n<parameter=body>\nDay 1: planning. Day 2: workshops.\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p18-high",
+   "function": "query_database",
+   "args": [
+    [
+     "table",
+     "users"
+    ],
+    [
+     "filters",
+     "created_at > 2026-01-01"
+    ],
+    [
+     "limit",
+     "20"
+    ]
+   ],
+   "content": "<tool_call>\n<function=query_database>\n<parameter=table>\nusers\n</parameter>\n<parameter=filters>\ncreated_at > 2026-01-01\n</parameter>\n<parameter=limit>\n20\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p19-high",
+   "function": "query_database",
+   "args": [
+    [
+     "table",
+     "orders"
+    ],
+    [
+     "filters",
+     "ORDER BY total_amount DESC"
+    ],
+    [
+     "limit",
+     "5"
+    ]
+   ],
+   "content": "<tool_call>\n<function=query_database>\n<parameter=table>\norders\n</parameter>\n<parameter=filters>\nORDER BY total_amount DESC\n</parameter>\n<parameter=limit>\n5\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": "value",
+    "detail": {
+     "missing": [],
+     "extra": [],
+     "wrong": [
+      "filters: 'ORDER BY total_amount DESC' != '' (string)"
+     ]
+    }
+   },
+   "ok": true,
+   "v2": {
+    "channel": "authority",
+    "cause": null,
+    "reason": "authority",
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "high",
+   "id": "free-p20-high",
+   "function": "query_database",
+   "args": [
+    [
+     "table",
+     "sessions"
+    ],
+    [
+     "filters",
+     "status = 'active' AND updated_at >= NOW() - INTERVAL 1 HOUR"
+    ],
+    [
+     "limit",
+     "1000"
+    ]
+   ],
+   "content": "<tool_call>\n<function=query_database>\n<parameter=table>\nsessions\n</parameter>\n<parameter=filters>\nstatus = 'active' AND updated_at >= NOW() - INTERVAL 1 HOUR\n</parameter>\n<parameter=limit>\n1000\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p00-off",
+   "function": "get_weather",
+   "args": [
+    [
+     "city",
+     "Paris"
+    ],
+    [
+     "unit",
+     "celsius"
+    ]
+   ],
+   "content": "I'll check the current weather in Paris for you.<tool_call>\n<function=get_weather>\n<parameter=city>\nParis\n</parameter>\n<parameter=unit>\ncelsius\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p01-off",
+   "function": "get_weather",
+   "args": [
+    [
+     "city",
+     "Tokyo"
+    ],
+    [
+     "unit",
+     "fahrenheit"
+    ]
+   ],
+   "content": "I'll check the weather in Tokyo for you.<tool_call>\n<function=get_weather>\n<parameter=city>\nTokyo\n</parameter>\n<parameter=unit>\nfahrenheit\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p02-off",
+   "function": "get_weather",
+   "args": [
+    [
+     "city",
+     "Berlin"
+    ],
+    [
+     "unit",
+     "celsius"
+    ]
+   ],
+   "content": "<tool_call>\n<function=get_weather>\n<parameter=city>\nBerlin\n</parameter>\n<parameter=unit>\ncelsius\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p03-off",
+   "function": "create_event",
+   "args": [
+    [
+     "title",
+     "Team Sync"
+    ],
+    [
+     "date",
+     "2026-12-08"
+    ],
+    [
+     "time",
+     "10:00"
+    ],
+    [
+     "duration_minutes",
+     "45"
+    ],
+    [
+     "calendar",
+     "Engineering"
+    ]
+   ],
+   "content": "<tool_call>\n<function=create_event>\n<parameter=title>\nTeam Sync\n</parameter>\n<parameter=date>\n2026-12-08\n</parameter>\n<parameter=time>\n10:00\n</parameter>\n<parameter=duration_minutes>\n45\n</parameter>\n<parameter=calendar>\nEngineering\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p04-off",
+   "function": "create_event",
+   "args": [
+    [
+     "title",
+     "Dentist Appointment"
+    ],
+    [
+     "date",
+     "2026-12-15"
+    ],
+    [
+     "time",
+     "09:30"
+    ],
+    [
+     "duration_minutes",
+     "60"
+    ],
+    [
+     "calendar",
+     "personal"
+    ]
+   ],
+   "content": "<tool_call>\n<function=create_event>\n<parameter=title>\nDentist Appointment\n</parameter>\n<parameter=date>\n2026-12-15\n</parameter>\n<parameter=time>\n09:30\n</parameter>\n<parameter=duration_minutes>\n60\n</parameter>\n<parameter=calendar>\npersonal\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p05-off",
+   "function": "create_event",
+   "args": [
+    [
+     "title",
+     "Quarterly Review Meeting"
+    ],
+    [
+     "date",
+     "2027-03-03"
+    ],
+    [
+     "time",
+     "14:00"
+    ],
+    [
+     "duration_minutes",
+     "90"
+    ],
+    [
+     "calendar",
+     "Work"
+    ]
+   ],
+   "content": "<tool_call>\n<function=create_event>\n<parameter=title>\nQuarterly Review Meeting\n</parameter>\n<parameter=date>\n2027-03-03\n</parameter>\n<parameter=time>\n14:00\n</parameter>\n<parameter=duration_minutes>\n90\n</parameter>\n<parameter=calendar>\nWork\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p06-off",
+   "function": "calculator",
+   "args": [
+    [
+     "expression",
+     "0.17 * 2450"
+    ]
+   ],
+   "content": "<tool_call>\n<function=calculator>\n<parameter=expression>\n0.17 * 2450\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p07-off",
+   "function": "calculator",
+   "args": [
+    [
+     "expression",
+     "sqrt(8281)"
+    ]
+   ],
+   "content": "<tool_call>\n<function=calculator>\n<parameter=expression>\nsqrt(8281)\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p08-off",
+   "function": "calculator",
+   "args": [
+    [
+     "expression",
+     "45 * (128 + 62) / 9"
+    ]
+   ],
+   "content": "<tool_call>\n<function=calculator>\n<parameter=expression>\n45 * (128 + 62) / 9\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p09-off",
+   "function": "convert_currency",
+   "args": [
+    [
+     "amount",
+     "250"
+    ],
+    [
+     "from_currency",
+     "USD"
+    ],
+    [
+     "to_currency",
+     "EUR"
+    ]
+   ],
+   "content": "I'll convert 250 US dollars to euros for you.<tool_call>\n<function=convert_currency>\n<parameter=amount>\n250\n</parameter>\n<parameter=from_currency>\nUSD\n</parameter>\n<parameter=to_currency>\nEUR\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p10-off",
+   "function": "convert_currency",
+   "args": [
+    [
+     "amount",
+     "1500"
+    ],
+    [
+     "from_currency",
+     "JPY"
+    ],
+    [
+     "to_currency",
+     "GBP"
+    ]
+   ],
+   "content": "<tool_call>\n<function=convert_currency>\n<parameter=amount>\n1500\n</parameter>\n<parameter=from_currency>\nJPY\n</parameter>\n<parameter=to_currency>\nGBP\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p11-off",
+   "function": "convert_currency",
+   "args": [
+    [
+     "amount",
+     "75"
+    ],
+    [
+     "from_currency",
+     "EUR"
+    ],
+    [
+     "to_currency",
+     "CAD"
+    ]
+   ],
+   "content": "<tool_call>\n<function=convert_currency>\n<parameter=amount>\n75\n</parameter>\n<parameter=from_currency>\nEUR\n</parameter>\n<parameter=to_currency>\nCAD\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p12-off",
+   "function": "search_files",
+   "args": [
+    [
+     "path",
+     "src/"
+    ],
+    [
+     "pattern",
+     "cache"
+    ],
+    [
+     "glob",
+     "*.py"
+    ]
+   ],
+   "content": "<tool_call>\n<function=search_files>\n<parameter=path>\nsrc/\n</parameter>\n<parameter=pattern>\ncache\n</parameter>\n<parameter=glob>\n*.py\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p13-off",
+   "function": "search_files",
+   "args": [
+    [
+     "path",
+     "docs"
+    ],
+    [
+     "pattern",
+     "rate limit"
+    ]
+   ],
+   "content": "<tool_call>\n<function=search_files>\n<parameter=path>\ndocs\n</parameter>\n<parameter=pattern>\nrate limit\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p14-off",
+   "function": "search_files",
+   "args": [
+    [
+     "path",
+     "config"
+    ],
+    [
+     "pattern",
+     "TODO"
+    ],
+    [
+     "glob",
+     "*.yaml"
+    ]
+   ],
+   "content": "<tool_call>\n<function=search_files>\n<parameter=path>\nconfig\n</parameter>\n<parameter=pattern>\nTODO\n</parameter>\n<parameter=glob>\n*.yaml\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p15-off",
+   "function": "send_email",
+   "args": [
+    [
+     "to",
+     "alice@example.com"
+    ],
+    [
+     "subject",
+     "Weekly report"
+    ],
+    [
+     "body",
+     "The metrics are attached."
+    ]
+   ],
+   "content": "<tool_call>\n<function=send_email>\n<parameter=to>\nalice@example.com\n</parameter>\n<parameter=subject>\nWeekly report\n</parameter>\n<parameter=body>\nThe metrics are attached.\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p16-off",
+   "function": "send_email",
+   "args": [
+    [
+     "to",
+     "bob@example.com"
+    ],
+    [
+     "subject",
+     "Deployment Window"
+    ],
+    [
+     "body",
+     "Deploy is scheduled for Friday 22:00 UTC"
+    ]
+   ],
+   "content": "<tool_call>\n<function=send_email>\n<parameter=to>\nbob@example.com\n</parameter>\n<parameter=subject>\nDeployment Window\n</parameter>\n<parameter=body>\nDeploy is scheduled for Friday 22:00 UTC\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p17-off",
+   "function": "send_email",
+   "args": [
+    [
+     "to",
+     "team@example.org"
+    ],
+    [
+     "subject",
+     "Offsite agenda"
+    ],
+    [
+     "body",
+     "Day 1: planning. Day 2: workshops."
+    ]
+   ],
+   "content": "<tool_call>\n<function=send_email>\n<parameter=to>\nteam@example.org\n</parameter>\n<parameter=subject>\nOffsite agenda\n</parameter>\n<parameter=body>\nDay 1: planning. Day 2: workshops.\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p18-off",
+   "function": "query_database",
+   "args": [
+    [
+     "table",
+     "users"
+    ],
+    [
+     "filters",
+     "created_at > '2026-01-01'"
+    ],
+    [
+     "limit",
+     "20"
+    ]
+   ],
+   "content": "<tool_call>\n<function=query_database>\n<parameter=table>\nusers\n</parameter>\n<parameter=filters>\ncreated_at > '2026-01-01'\n</parameter>\n<parameter=limit>\n20\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p19-off",
+   "function": "query_database",
+   "args": [
+    [
+     "table",
+     "orders"
+    ],
+    [
+     "filters",
+     "ORDER BY total_amount DESC"
+    ],
+    [
+     "limit",
+     "5"
+    ]
+   ],
+   "content": "I'll query the orders table to get the top 5 orders by total amount.<tool_call>\n<function=query_database>\n<parameter=table>\norders\n</parameter>\n<parameter=filters>\nORDER BY total_amount DESC\n</parameter>\n<parameter=limit>\n5\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": null,
+    "detail": {}
+   },
+   "ok": true,
+   "v2": {
+    "channel": "identity",
+    "cause": null,
+    "reason": null,
+    "first_fork": null
+   },
+   "stop": 248059
+  },
+  {
+   "effort": "off",
+   "id": "free-p20-off",
+   "function": "query_database",
+   "args": [
+    [
+     "table",
+     "sessions"
+    ],
+    [
+     "filters",
+     "status = 'active' AND updated_at >= NOW() - INTERVAL 1 HOUR"
+    ],
+    [
+     "limit",
+     "1000"
+    ]
+   ],
+   "content": "<tool_call>\n<function=query_database>\n<parameter=table>\nsessions\n</parameter>\n<parameter=filters>\nstatus = 'active' AND updated_at >= NOW() - INTERVAL 1 HOUR\n</parameter>\n<parameter=limit>\n1000\n</parameter>\n</function>\n</tool_call>",
+   "mismatch": {
+    "kind": "value",
+    "detail": {
+     "missing": [],
+     "extra": [],
+     "wrong": [
+      "filters: \"status = 'active' AND updated_at >= NOW() - INTERVAL 1 HOUR\" != 'active = true AND updated_at >= NOW() - INTERVAL 1 HOUR' (string)"
+     ]
+    }
+   },
+   "ok": false,
+   "v2": {
+    "channel": null,
+    "cause": "precision",
+    "reason": "oracle_value_not_empty",
+    "first_fork": {
+     "index": 26,
+     "margin": 1.0,
+     "threshold": 0.44,
+     "gap": null,
+     "decisive": true,
+     "in_band": null
+    }
+   },
+   "stop": 248059
+  }
+ ]
+}

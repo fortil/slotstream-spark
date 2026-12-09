@@ -1,0 +1,69 @@
+{
+ "format": "probe-qwen4-top2-v1",
+ "count": 5,
+ "files": [
+  {
+   "id": "tf-p19-high",
+   "kind": "tf",
+   "file": "probe-tf-p19-high.json",
+   "sha256": "b1a9a043f46bb0aaf591a9c07ab35d26d3b037a747f9607a8183846ab9905d73"
+  },
+  {
+   "id": "tf-p06-off",
+   "kind": "tf",
+   "file": "probe-tf-p06-off.json",
+   "sha256": "b91c22ceed297b7f173490947bebef51ddc9f1f605897e94554a435711dee707"
+  },
+  {
+   "id": "tf-p07-off",
+   "kind": "tf",
+   "file": "probe-tf-p07-off.json",
+   "sha256": "7773698744a61d8f6886bc73d11f5818cc3e38bf13edd80030a436ecc61e7482"
+  },
+  {
+   "id": "free-p19-high",
+   "kind": "gen",
+   "file": "probe-free-p19-high.json",
+   "sha256": "6cc1bea874ce16bda2f97141dbed68ac910b04b2a788e4f9a5171bdd87be9b04"
+  },
+  {
+   "id": "free-p20-off",
+   "kind": "gen",
+   "file": "probe-free-p20-off.json",
+   "sha256": "3bd3e8725ec75b35ad109d74da19ddb6c796333dfbc257f7bb2a94fb27f0246b"
+  }
+ ],
+ "shas": [
+  "b1a9a043f46bb0aaf591a9c07ab35d26d3b037a747f9607a8183846ab9905d73",
+  "b91c22ceed297b7f173490947bebef51ddc9f1f605897e94554a435711dee707",
+  "7773698744a61d8f6886bc73d11f5818cc3e38bf13edd80030a436ecc61e7482",
+  "6cc1bea874ce16bda2f97141dbed68ac910b04b2a788e4f9a5171bdd87be9b04",
+  "3bd3e8725ec75b35ad109d74da19ddb6c796333dfbc257f7bb2a94fb27f0246b"
+ ],
+ "inputs": {
+  "tf": "6608e31214b14de879a1293038c5dc34db6516e8156b6fbef3aa882336ddcf97",
+  "engine_tf_file": "a340c0ebeaa7dcb03b7463507fa2753068b97146d4b459e286afafe198fbe42f",
+  "gen_prompts": "d4407c6f069a87481bcca218bb41f898cb46815e2d546118f4ecab68973d8421",
+  "engine_gen_file": "e11c797072458136d4b53a867c63a1c6d5bb9223e5a45512ac382986bc46688c"
+ },
+ "meta": {
+  "transformers_version": "5.26.0",
+  "modeling_sha256": "c9631783e2a1ed9719a325a7a681f19b4e53b3763eaf943bc18d40e5ee0ed164",
+  "torch": "2.14.0a0+rocm7.15.0a20260721",
+  "offline_env": {
+   "HF_HUB_OFFLINE": "1",
+   "TRANSFORMERS_OFFLINE": "1"
+  },
+  "device_kind": "cuda",
+  "checkpoint_index_sha256": "0e83dee470bca51ebfd44394ac57cd7136e3ce497660af7c47c171348242e947",
+  "checkpoint_revision": "849378c8db0d4537b7c6731738147378729d8920",
+  "guard": {
+   "n": 44,
+   "all_ok": true,
+   "min_free_bytes": 85395943424,
+   "max_gtt_mib": 38872,
+   "preflight_free_bytes": 91318063104,
+   "preflight_gtt_mib": 35898
+  }
+ }
+}

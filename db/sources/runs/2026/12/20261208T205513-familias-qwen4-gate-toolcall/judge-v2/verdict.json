@@ -1,0 +1,5 @@
+{
+ "rc": 1,
+ "verdict": "FAIL",
+ "first_failure": "tf_decisive:off: 1 decisive divergences"
+}
