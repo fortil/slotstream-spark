@@ -507,9 +507,12 @@ def _tf_jobs(args, spec, inputs) -> list:
 
 
 def _gen_jobs(args, spec, inputs) -> list:
-    """Generation jobs: the prompt plus the oracle continuation but its last token, scored from
-    the last prompt position. The engine token of generated position j is `engine[j]` only while
-    the engine prefix equals the oracle prefix, null after."""
+    """Generation jobs: the prompt plus the whole oracle continuation (m + k ids), scored from
+    the last prompt position. `_score` emits len(ids) - 1 rows (positions 0..m + k - 2), so the k
+    generated positions are exactly m - 1 .. m + k - 2: position m - 1 + j predicts oracle[j] from
+    the context prompt + oracle[:j]. The last oracle token is only a target, never an input to a
+    kept row. The engine token of generated position j is `engine[j]` only while the engine
+    prefix equals the oracle prefix, null after."""
     if not args.prompts or not args.engine_gen:
         raise Refused("--gen needs --prompts and --engine-gen")
     (payload,) = _read_payloads([args.prompts], spec)
@@ -536,7 +539,7 @@ def _gen_jobs(args, spec, inputs) -> list:
         for j in range(len(oracle)):
             aligned.append(engine[j] if same and j < len(engine) else None)
             same = same and j < len(engine) and engine[j] == oracle[j]
-        jobs.append({"kind": "gen", "id": sid, "ids": list(prompt) + oracle[:-1],
+        jobs.append({"kind": "gen", "id": sid, "ids": list(prompt) + oracle,
                      "first": len(prompt) - 1, "engine": aligned, "oracle": oracle,
                      "sequences_sha256": payload["sha256"]})
     return jobs
