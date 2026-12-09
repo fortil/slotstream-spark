@@ -2,11 +2,12 @@
 """The bf16 oracle of the Qwen4 gates: layer-streamed scoring and greedy generation.
 
 Both modes run the official transformers 5.26.0 modules on the pinned checkpoint weights,
-inside the AMD container with the oracle's extra package on `PYTHONPATH`. Three subcommands:
+inside the AMD container with the oracle's extra package on `PYTHONPATH`. Four subcommands:
 
   plan      memory plans of both modes from the tensor index (no torch, no weight read)
   score     per-position NLL and argmax of every sequence, one decoder layer resident at a time
   generate  greedy continuations on CPU, the checkpoint mapped read-only
+  probe     per-position top-2 margins of the oracle logits (records only, decides nothing)
 
 `score` runs the layers major: for each layer, every sequence goes through it, so every weight
 is read once. It replicates the model forward line by line (masks, rotary, stream repeat, layer
@@ -15,7 +16,7 @@ a read-only memmap and runs the model as is. Nothing here reads a clock.
 
 Exit codes: 0 ok, 2 an input, stack or environment refusal, 75 the memory guard refused, 76 the
 memory guard cut. Top-level imports are the standard library, numpy and pure repository
-modules: torch and transformers load only inside `score` and `generate`.
+modules: torch and transformers load only inside `score`, `generate` and `probe`.
 """
 import argparse
 import hashlib
@@ -210,6 +211,17 @@ def build_parser() -> argparse.ArgumentParser:
     gen.add_argument("--prompts", required=True)
     gen.add_argument("--out", required=True)
     gen.add_argument("--threads", type=int, default=4)
+    probe = sub.add_parser("probe")
+    _add_common(probe)
+    probe.add_argument("--tf")
+    probe.add_argument("--tf-ids", nargs="+")
+    probe.add_argument("--engine-tf")
+    probe.add_argument("--gen", help="the oracle generation directory (the `generate` --out)")
+    probe.add_argument("--prompts", help="the free-run prompts file the generations answer")
+    probe.add_argument("--gen-ids", nargs="+")
+    probe.add_argument("--engine-gen")
+    probe.add_argument("--out", required=True)
+    probe.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     return parser
 
 
@@ -263,7 +275,7 @@ def cmd_plan(args, spec) -> int:
 
 
 # --- score ---------------------------------------------------------------------------------------
-def _score(args, spec, stack, oc, payloads, guard, device):
+def _score(args, spec, stack, oc, payloads, guard, device, on_logits=None):
     torch = stack["torch"]
     F = torch.nn.functional
     shard_arrays = [ock.memmap(oc.root, s) for s in oc.shards]
@@ -324,6 +336,8 @@ def _score(args, spec, stack, oc, payloads, guard, device):
             for r in range(0, len(ids) - 1, ock.LOGITS_CHUNK):
                 n = min(ock.LOGITS_CHUNK, len(ids) - 1 - r)
                 logits = head(mixed[:, r:r + n]).float()[0]
+                if on_logits is not None:
+                    on_logits(k, r, logits)
                 logp = F.log_softmax(logits, dim=-1)
                 nll.append(-logp.gather(1, targets[r + 1:r + 1 + n, None])[:, 0])
                 arg.append(logits.argmax(dim=-1))
@@ -422,6 +436,200 @@ def cmd_generate(args, spec, environ) -> int:
     return RC_OK
 
 
+# --- probe ---------------------------------------------------------------------------------------
+PROBE_FORMAT = "probe-qwen4-top2-v1"
+
+
+def _file_sha(path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _engine_rows(path, what) -> dict:
+    try:
+        doc = json.loads(Path(path).read_text())
+    except (OSError, ValueError) as e:
+        raise Refused(f"{what} file {path} is unreadable") from e
+    rows = doc.get("rows") if isinstance(doc, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), str)
+                                             for r in rows):
+        raise Refused(f"{what} file has no rows with string ids")
+    return {r["id"]: r for r in rows}
+
+
+def _select(payload, ids, what) -> dict:
+    """The `{id: ids}` of `payload` filtered by `ids` (all when None); refuses an unknown id."""
+    if ids is None:
+        return dict(payload["sequences"])
+    if len(set(ids)) != len(ids):
+        raise Refused(f"{what} lists an id twice")
+    missing = [i for i in ids if i not in payload["sequences"]]
+    if missing:
+        raise Refused(f"{what} names ids not in the sequences file: {missing[:3]}")
+    return {i: payload["sequences"][i] for i in ids}
+
+
+def _int_list(value, what):
+    if not isinstance(value, list) or not all(type(t) is int for t in value):
+        raise Refused(f"{what} is not a list of ints")
+    return value
+
+
+def _tf_jobs(args, spec, inputs) -> list:
+    """Teacher-forced jobs: every position of every selected sequence; the engine token of a
+    position is the `argmax_block` entry of the engine row, null outside the block."""
+    if not args.engine_tf:
+        raise Refused("--tf needs --engine-tf")
+    (payload,) = _read_payloads([args.tf], spec)
+    chosen = _select(payload, args.tf_ids, "--tf-ids")
+    rows = _engine_rows(args.engine_tf, "engine-tf")
+    per = payload["meta"].get("per_sequence") or {}
+    inputs["tf"] = payload["sha256"]
+    inputs["engine_tf_file"] = _file_sha(args.engine_tf)
+    jobs = []
+    for sid, ids in chosen.items():
+        if sid not in rows:
+            raise Refused(f"{sid}: no engine-tf row")
+        if sid not in per or not isinstance(per[sid].get("block"), list) or len(per[sid]["block"]) != 2:
+            raise Refused(f"{sid}: no block range in the sequences meta")
+        b0, b1 = per[sid]["block"]
+        if not 1 <= b0 < b1 <= len(ids):
+            raise Refused(f"{sid}: block {b0}..{b1} is outside the sequence")
+        block = _int_list(rows[sid].get("argmax_block"), f"{sid} argmax_block")
+        if len(block) != b1 - b0:
+            raise Refused(f"{sid}: argmax_block has {len(block)} ids, the block needs {b1 - b0}")
+        if any(not 0 <= t < spec.vocab_size for t in block):
+            raise Refused(f"{sid}: argmax_block holds ids outside the vocabulary")
+        engine = [None] * (len(ids) - 1)
+        engine[b0 - 1:b1 - 1] = block
+        jobs.append({"kind": "tf", "id": sid, "ids": ids, "first": 0, "engine": engine,
+                     "sequences_sha256": payload["sha256"]})
+    return jobs
+
+
+def _gen_jobs(args, spec, inputs) -> list:
+    """Generation jobs: the prompt plus the oracle continuation but its last token, scored from
+    the last prompt position. The engine token of generated position j is `engine[j]` only while
+    the engine prefix equals the oracle prefix, null after."""
+    if not args.prompts or not args.engine_gen:
+        raise Refused("--gen needs --prompts and --engine-gen")
+    (payload,) = _read_payloads([args.prompts], spec)
+    chosen = _select(payload, args.gen_ids, "--gen-ids")
+    rows = _engine_rows(args.engine_gen, "engine-gen")
+    sub = {**payload, "sequences": chosen}
+    try:
+        gens = ock.read_generations(args.gen, sub)
+    except ValueError as e:
+        raise Refused(str(e)) from e
+    inputs["gen_prompts"] = payload["sha256"]
+    inputs["engine_gen_file"] = _file_sha(args.engine_gen)
+    jobs = []
+    for sid, prompt in chosen.items():
+        if sid not in rows:
+            raise Refused(f"{sid}: no engine-gen row")
+        oracle = _int_list(gens[sid]["gen_ids"], f"{sid} gen_ids")
+        engine = _int_list(rows[sid].get("gen_ids"), f"{sid} engine gen_ids")
+        if not oracle:
+            raise Refused(f"{sid}: the oracle generation is empty")
+        if any(not 0 <= t < spec.vocab_size for t in engine):
+            raise Refused(f"{sid}: engine gen_ids hold ids outside the vocabulary")
+        aligned, same = [], True
+        for j in range(len(oracle)):
+            aligned.append(engine[j] if same and j < len(engine) else None)
+            same = same and j < len(engine) and engine[j] == oracle[j]
+        jobs.append({"kind": "gen", "id": sid, "ids": list(prompt) + oracle[:-1],
+                     "first": len(prompt) - 1, "engine": aligned, "oracle": oracle,
+                     "sequences_sha256": payload["sha256"]})
+    return jobs
+
+
+def position_rows(z, positions, engine_ids) -> list:
+    """Top-2 record of each row of `z` (n x vocab, float64): `top1`, `top2`, `z1`, `z2`,
+    `margin` (z1 - z2), `max_abs_z` and `z_engine`, the logit at the engine token (null when
+    `engine_ids[i]` is None)."""
+    z = np.asarray(z, dtype=np.float64)
+    out = []
+    for i, pos in enumerate(positions):
+        row = z[i]
+        t1, t2 = (int(t) for t in np.argsort(-row, kind="stable")[:2])
+        e = engine_ids[i]
+        out.append({"position": int(pos), "top1": t1, "top2": t2, "z1": float(row[t1]),
+                    "z2": float(row[t2]), "margin": float(row[t1] - row[t2]),
+                    "max_abs_z": float(np.abs(row).max()),
+                    "z_engine": None if e is None else float(row[int(e)])})
+    return out
+
+
+class ProbeCollector:
+    """Receives the logits chunks of `_score` and keeps the records of the positions the jobs ask for."""
+
+    def __init__(self, jobs):
+        self.jobs = jobs
+        self.records = [[] for _ in jobs]
+
+    def __call__(self, k, start, logits):
+        job = self.jobs[k]
+        z = logits.detach().double().cpu().numpy()
+        positions = [p for p in range(start, start + z.shape[0]) if p >= job["first"]]
+        if not positions:
+            return
+        engine = [job["engine"][p - job["first"]] if job["kind"] == "gen" else job["engine"][p]
+                  for p in positions]
+        self.records[k] += position_rows(z[positions[0] - start:], positions, engine)
+
+
+def write_probe(out, jobs, records, meta, inputs) -> dict:
+    """One `probe-<id>.json` per job and the `probe.json` manifest -> the manifest."""
+    files = []
+    for job, recs in zip(jobs, records):
+        path = out / f"probe-{job['id']}.json"
+        pack_qwen4.atomic_write_json(path, {
+            "format": PROBE_FORMAT, "id": job["id"], "kind": job["kind"],
+            "sequences_sha256": job["sequences_sha256"], "length": len(job["ids"]),
+            "positions": recs, "meta": meta})
+        files.append({"id": job["id"], "kind": job["kind"], "file": path.name, "sha256": _file_sha(path)})
+    manifest = {"format": PROBE_FORMAT, "count": len(files), "files": files,
+                "shas": [f["sha256"] for f in files], "inputs": inputs, "meta": meta}
+    pack_qwen4.atomic_write_json(out / "probe.json", manifest)
+    return manifest
+
+
+def cmd_probe(args, spec, environ) -> int:
+    if not args.tf and not args.gen:
+        raise Refused("probe needs --tf, --gen or both")
+    inputs = {}
+    jobs = (_tf_jobs(args, spec, inputs) if args.tf else []) + (_gen_jobs(args, spec, inputs) if args.gen else [])
+    names = [j["id"] for j in jobs]
+    if len(set(names)) != len(names) or any("/" in n or n.startswith(".") for n in names):
+        raise Refused("probe ids must be unique across --tf and --gen and safe as file names")
+    out = Path(args.out)
+    if (out / "probe.json").exists() or any((out / f"probe-{n}.json").exists() for n in names):
+        raise Refused("a probe output already exists: it is never overwritten")
+    stack = import_stack(environ)
+    if args.device == "cuda":
+        problems = smoke.torch_refusals(environ)
+        if problems:
+            raise Refused("; ".join(problems))
+    oc = _open_checkpoint(args, spec)
+    out.mkdir(parents=True, exist_ok=True)
+    ock.clean_stale(out)
+    plan = ock.score_plan(oc, spec, [len(j["ids"]) for j in jobs])
+    cuda = args.device == "cuda"
+    guard = _guard(args, plan["need_bytes"], (plan["device_bytes"] >> 20) if cuda else 0)
+    collector = ProbeCollector(jobs)
+    pseudo = [{"sequences": {j["id"]: j["ids"] for j in jobs}}]
+    try:
+        _start(args, guard)
+        _score(args, spec, stack, oc, pseudo, guard, args.device, on_logits=collector)
+    except (pack_qwen4.PackRefused, pack_qwen4.PackCut) as e:
+        return gc.guard_verdict(out, e, guard.events)
+    meta = {**stack_env(stack), "device_kind": args.device,
+            "checkpoint_index_sha256": oc.index_sha256, "checkpoint_revision": spec.checkpoint_revision,
+            "guard": gc.guard_summary(guard.events)}
+    write_probe(out, jobs, collector.records, meta, inputs)
+    print(json.dumps({"status": "ok", "count": len(jobs)}))
+    return RC_OK
+
+
 def main(argv=None, *, spec=QWEN4, environ=None) -> int:
     environ = os.environ if environ is None else environ
     try:
@@ -433,6 +641,8 @@ def main(argv=None, *, spec=QWEN4, environ=None) -> int:
             return cmd_plan(args, spec)
         if args.command == "score":
             return cmd_score(args, spec, environ)
+        if args.command == "probe":
+            return cmd_probe(args, spec, environ)
         return cmd_generate(args, spec, environ)
     except Refused as e:
         print(f"oracle_bf16: refused: {e}", file=sys.stderr)
