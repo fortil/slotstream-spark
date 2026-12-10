@@ -1,0 +1,3 @@
+health: mem_avail_mib=58623 cpu_c=61.4 gpu_c=52.0 gtt_used_mib=71035 load1=3.24
+bench: decode-full ok (3 prompts, 6 reps each)
+health: mem_avail_mib=47091 cpu_c=62.1 gpu_c=54.0 gtt_used_mib=81659 load1=3.02

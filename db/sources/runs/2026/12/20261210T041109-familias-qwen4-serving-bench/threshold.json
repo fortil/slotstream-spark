@@ -1,0 +1,170 @@
+{
+ "label": "familias-qwen4-serving-bench",
+ "floor_bytes": 12884901888,
+ "neighbor_limit_mib": 39612,
+ "cases": [
+  {
+   "profile": "full",
+   "name": "preflight_mem_accept",
+   "value": 65966671,
+   "unit": "kB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "preflight_mem_refuse",
+   "value": 65966670,
+   "unit": "kB",
+   "expected": "refuse(75)",
+   "observed": "refuse(75)",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "neighbor_accept",
+   "value": 39612,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "neighbor_refuse",
+   "value": 39613,
+   "unit": "MiB",
+   "expected": "refuse(75)",
+   "observed": "refuse(75)",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "guard_preflight_over_neighbor_limit",
+   "value": 39613,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "checkpoint_gtt_pass",
+   "value": 87594,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "checkpoint_gtt_cut",
+   "value": 87595,
+   "unit": "MiB",
+   "expected": "cut(76)",
+   "observed": "cut(76)",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "checkpoint_floor_pass",
+   "value": 12582912,
+   "unit": "kB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "full",
+   "name": "checkpoint_floor_cut",
+   "value": 12582911,
+   "unit": "kB",
+   "expected": "cut(76)",
+   "observed": "cut(76)",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "preflight_mem_accept",
+   "value": 55084111,
+   "unit": "kB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "preflight_mem_refuse",
+   "value": 55084110,
+   "unit": "kB",
+   "expected": "refuse(75)",
+   "observed": "refuse(75)",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "neighbor_accept",
+   "value": 39612,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "neighbor_refuse",
+   "value": 39613,
+   "unit": "MiB",
+   "expected": "refuse(75)",
+   "observed": "refuse(75)",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "guard_preflight_over_neighbor_limit",
+   "value": 39613,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "checkpoint_gtt_pass",
+   "value": 76967,
+   "unit": "MiB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "checkpoint_gtt_cut",
+   "value": 76968,
+   "unit": "MiB",
+   "expected": "cut(76)",
+   "observed": "cut(76)",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "checkpoint_floor_pass",
+   "value": 12582912,
+   "unit": "kB",
+   "expected": "pass",
+   "observed": "pass",
+   "ok": true
+  },
+  {
+   "profile": "streamed",
+   "name": "checkpoint_floor_cut",
+   "value": 12582911,
+   "unit": "kB",
+   "expected": "cut(76)",
+   "observed": "cut(76)",
+   "ok": true
+  }
+ ],
+ "all_ok": true
+}

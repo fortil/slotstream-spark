@@ -1,0 +1,9 @@
+battery-gpu rc=0
+prompts rc=1
+prompts rc=0
+threshold rc=0
+decode-streamed rc=0
+decode-full rc=0
+ttft-2048-full rc=0
+ttft-8192-full rc=0
+judge rc=1

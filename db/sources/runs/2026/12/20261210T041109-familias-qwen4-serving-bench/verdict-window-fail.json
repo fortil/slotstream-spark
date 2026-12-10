@@ -1,0 +1,5 @@
+{
+ "rc": 1,
+ "verdict": "FAIL",
+ "first_failure": "unlock:decode-full: records 10240, group 256, max_layer_resident 253"
+}

@@ -97,3 +97,4 @@ db/sources/runs/*/*/*/
 !db/sources/runs/2026/12/20261208T205513-familias-qwen4-gate-toolcall/
 !db/sources/runs/2026/12/20261208T205513-familias-qwen4-gate-memory/
 !db/sources/runs/2026/12/20261209T095500-familias-qwen4-ablation-toolcall/
+!db/sources/runs/2026/12/20261210T041109-familias-qwen4-serving-bench/

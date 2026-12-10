@@ -1,0 +1,34 @@
+{
+ "label": "familias-qwen4-serving-bench",
+ "toolcall_effort": "high",
+ "decode": {
+  "sha256": "d47e44b9af53f8cc74cbf28d04641e16e21600477fd925dbca8f45eb89c28f30",
+  "prompts": {
+   "prose-512": {
+    "tokens": 512,
+    "ids_sha256": "febefe3395d0126cc1c2997d3a672a0d8b0f8f27329cc9daebf5ed6a29eceec8"
+   },
+   "code-512": {
+    "tokens": 512,
+    "ids_sha256": "38db9ce6f9debd32a45254ecf52a2234263cb3ca36db9a95cd684a61963a3ee9"
+   },
+   "tool-high": {
+    "tokens": 679,
+    "ids_sha256": "dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1"
+   }
+  }
+ },
+ "ttft": {
+  "sha256": "96769bbdf2cbce47ec4dcaa85fefa9b4421bacd8f573a923ea6c38a2fd85035c",
+  "prompts": {
+   "ttft-2048": {
+    "tokens": 2048,
+    "ids_sha256": "5e24afcb69e18f6caf80854839da12be51f27a9691cc1cd9f36b45d04b71eb84"
+   },
+   "ttft-8192": {
+    "tokens": 8192,
+    "ids_sha256": "17914819a573cb797c78e841c0b01ebb1868d3157aaaaa396e6299ad1fe57cbd"
+   }
+  }
+ }
+}

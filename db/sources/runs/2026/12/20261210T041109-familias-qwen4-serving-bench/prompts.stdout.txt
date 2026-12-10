@@ -1,0 +1,3 @@
+health: mem_avail_mib=87967 cpu_c=40.5 gpu_c=40.0 gtt_used_mib=35030 load1=1.00
+{"status": "ok", "decode_prompts": 3, "ttft_prompts": 2, "sha256_decode": "d47e44b9af53f8cc74cbf28d04641e16e21600477fd925dbca8f45eb89c28f30", "sha256_ttft": "96769bbdf2cbce47ec4dcaa85fefa9b4421bacd8f573a923ea6c38a2fd85035c", "tool_high_prompt_sha256": "dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1"}
+health: mem_avail_mib=87926 cpu_c=44.4 gpu_c=40.0 gtt_used_mib=35030 load1=1.08

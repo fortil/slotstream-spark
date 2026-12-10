@@ -1,0 +1,3 @@
+health: mem_avail_mib=87263 cpu_c=40.2 gpu_c=39.0 gtt_used_mib=35894 load1=1.00
+bench: PASS
+health: mem_avail_mib=87252 cpu_c=40.9 gpu_c=39.0 gtt_used_mib=35894 load1=1.00

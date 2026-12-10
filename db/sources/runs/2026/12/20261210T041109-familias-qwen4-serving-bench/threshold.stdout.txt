@@ -1,0 +1,3 @@
+health: mem_avail_mib=87929 cpu_c=44.1 gpu_c=40.0 gtt_used_mib=35030 load1=1.08
+bench: threshold ok
+health: mem_avail_mib=87884 cpu_c=43.9 gpu_c=40.0 gtt_used_mib=35030 load1=1.08

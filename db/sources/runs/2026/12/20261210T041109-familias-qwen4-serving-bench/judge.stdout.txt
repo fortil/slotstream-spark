@@ -1,0 +1,3 @@
+health: mem_avail_mib=82557 cpu_c=69.9 gpu_c=59.0 gtt_used_mib=63295 load1=3.00
+bench: FAIL (unlock:decode-full: records 10240, group 256, max_layer_resident 253)
+health: mem_avail_mib=87304 cpu_c=67.9 gpu_c=58.0 gtt_used_mib=35894 load1=3.00

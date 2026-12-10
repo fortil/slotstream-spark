@@ -1,0 +1,3 @@
+health: mem_avail_mib=84333 cpu_c=69.5 gpu_c=55.0 gtt_used_mib=37834 load1=2.95
+bench: ttft-ttft-8192-full.json ok (6 reps)
+health: mem_avail_mib=52314 cpu_c=70.6 gpu_c=59.0 gtt_used_mib=63633 load1=3.00

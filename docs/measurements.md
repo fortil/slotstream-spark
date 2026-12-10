@@ -135,6 +135,16 @@ Figures from the real-workload records of October 16, 17 and 20, 2026, mode D5. 
 
 The engine is judged against the transformers oracle by limits fixed before any engine run: per layer, `L_k = 2*s_k + 0.01`, where `s_k` is the oracle's own bfloat16-against-float32 spread. The logits limits were calibrated because the oracle's own bfloat16 pair scored top-1 0.9449 over 254 positions, below the first fixed bar. Details, the per-sequence rules and the calibrated tables are in [numeric-contract](../db/records/decisions/numeric-contract.md). Layer 0 matched the oracle at relative L2 0.0062751 against a limit of 0.032884 ([h1](../db/records/measurements/h1.md)).
 
+## Qwen4 serving
+
+First measured serving figures of Qwen4-35B-A3B on the AMD host, one model process, guard on, next to the resident neighbor at its baseline (2026-12-10, [familias-qwen4-serving-bench](../db/records/measurements/familias-qwen4-serving-bench.md)). The expert pool was unlocked to all 10,240 records (25 chunks) for the full profile and to 14 chunks for the streamed profile; decode numerics match the tool-calling gate's certified engine generation.
+
+| Claim | Needle | N and condition | Record |
+|---|---|---|---|
+| Qwen4 warm full-pool decode | Qwen4 25-chunk warm decode 8.44 tok/s | median of 15 warm repetitions across 3 fixed prompts, 128 new tokens, 32K window, batch 1, measured 2026-12-10; the 10.0 pre-registered target was not met | [familias-qwen4-serving-bench](../db/records/measurements/familias-qwen4-serving-bench.md) |
+| Qwen4 cold 8K time to first token | Qwen4 cold 8K TTFT 36.58 s | 8,192 prompt tokens, limit 60 s met; cold means an empty 25-chunk pool in a fresh container process and the host page cache may be warm within the window | [familias-qwen4-serving-bench](../db/records/measurements/familias-qwen4-serving-bench.md) |
+| Qwen4 full expert pool residency | Qwen4 pool 10,240 records across 25 chunks, 0 evictions, 0 warm re-reads | full profile under the guard next to the neighbor; frozen-prompt routing activates 9,726 of 10,240 records (max layer residency 253 of 256, informational routing coverage) | [familias-qwen4-serving-bench](../db/records/measurements/familias-qwen4-serving-bench.md) |
+
 ## What failed or was withdrawn
 
 - Lookahead lost in every pair that ran (4 of 4 below 1), so it stays off. Only 4 of 16 planned pairs were run because the 80 % positive bar could no longer be reached ([f6-lookahead-d5](../db/records/decisions/f6-lookahead-d5.md)).

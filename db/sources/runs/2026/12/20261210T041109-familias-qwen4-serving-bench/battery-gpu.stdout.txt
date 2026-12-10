@@ -1,0 +1,37 @@
+health: mem_avail_mib=87313 cpu_c=40.9 gpu_c=40.0 gtt_used_mib=35030 load1=1.00
+..                                                                       [100%]
+=============================== warnings summary ===============================
+tests/t0/families/test_qwen4_serving_gpu.py: 67 warnings
+  /opt/venv/lib64/python3.13/site-packages/triton/compiler/code_generator.py:643: DeprecationWarning: AnnAssign.__init__ missing 1 required positional argument: 'simple'. This will become an error in Python 3.15.
+    init_node = ast.AnnAssign(target=st_target, value=default_value, annotation=annotation)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+____________ test_full_and_streamed_pool_match_bounded_pool_on_gpu _____________
+----------------------------- Captured stderr call -----------------------------
+In file included from /usr/include/python3.13/pyconfig.h:6,
+                 from /usr/include/python3.13/Python.h:14,
+                 from /tmp/tmp7lj991xv/hip_utils.c:5:
+/usr/include/python3.13/pyconfig-64.h:1972:9: warning: ‘_POSIX_C_SOURCE’ redefined
+ 1972 | #define _POSIX_C_SOURCE 200809L
+      |         ^~~~~~~~~~~~~~~
+In file included from /usr/include/bits/libc-header-start.h:33,
+                 from /usr/include/stdint.h:26,
+                 from /usr/lib/gcc/x86_64-redhat-linux/16/include/stdint.h:11,
+                 from /opt/venv/lib/python3.13/site-packages/triton/backends/amd/include/hip/hip_runtime.h:48,
+                 from /tmp/tmp7lj991xv/hip_utils.c:2:
+/usr/include/features.h:319:10: note: this is the location of the previous definition
+  319 | # define _POSIX_C_SOURCE        202405L
+      |          ^~~~~~~~~~~~~~~
+warning: xnack 'Off' was requested for a processor that does not support it!
+warning: xnack 'Off' was requested for a processor that does not support it!
+_________________ test_bench_decode_and_ttft_on_torch_backend __________________
+----------------------------- Captured stdout call -----------------------------
+bench: decode-full ok (3 prompts, 2 reps each)
+bench: decode-streamed ok (3 prompts, 2 reps each)
+bench: ttft-ttft-2048-full.json ok (2 reps)
+=========================== short test summary info ============================
+PASSED tests/t0/families/test_qwen4_serving_gpu.py::test_full_and_streamed_pool_match_bounded_pool_on_gpu
+PASSED tests/t0/families/test_qwen4_serving_gpu.py::test_bench_decode_and_ttft_on_torch_backend
+2 passed, 67 warnings in 50.39s
+health: mem_avail_mib=88170 cpu_c=50.4 gpu_c=42.0 gtt_used_mib=35030 load1=2.18
