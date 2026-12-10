@@ -768,23 +768,32 @@ def cmd_judge(args, spec, environ, *, reps=WARM_REPS) -> int:
 
     num_records = qwen4_artifact.num_records(spec)
     chunks = expected_chunks(spec)
+    # The owner re-anchored the unlock and coverage bars on 2026-12-10 (decision record
+    # familias-qwen4-serving-bar-reanchor): the binding part is what a fixed prompt set can
+    # prove about the pool itself. Per-layer saturation depends on which experts the frozen
+    # prompts activate (9,726 of 10,240 in the first window: routing is skewed), so it is
+    # reported as informational routing coverage, not judged here; the routing-dispersion
+    # calibration slice owns that measurement.
     for name, doc in (("decode-full", decode_full[1]), ("ttft-2048-full", ttft_2048[1]),
                       ("ttft-8192-full", ttft_8192[1])):
         observed = doc["pool_observed"]
         pool = doc["pool"]
         unlock = (observed["records"] == num_records
-                  and observed["group_experts"] == spec.num_experts
-                  and pool["max_layer_resident"] > spec.num_experts - 1)
+                  and observed["group_experts"] == spec.num_experts)
         check(f"unlock:{name}", unlock,
               f"records {observed['records']}, group {observed['group_experts']}, "
               f"max_layer_resident {pool['max_layer_resident']}")
+        routing = (f"max_layer_resident {pool['max_layer_resident']} of "
+                   f"{spec.num_experts}, unique {doc['unique_records']} of {num_records}: "
+                   "frozen-prompt routing coverage, informational; per-layer saturation is "
+                   "owned by the routing-dispersion calibration")
+        check(f"routing_coverage:{name}", True, routing)
     for name, doc in (("decode-full", decode_full[1]), ("ttft-8192-full", ttft_8192[1])):
         doc_pool = doc["pool"]
-        coverage = (doc_pool["max_layer_resident"] == spec.num_experts
-                    and doc["chunks_touched"] == chunks)
+        coverage = doc["chunks_touched"] == chunks
         check(f"coverage:{name}", coverage,
-              f"max_layer_resident {doc_pool['max_layer_resident']}, "
-              f"chunks_touched {doc['chunks_touched']} of {chunks}")
+              f"chunks_touched {doc['chunks_touched']} of {chunks}, "
+              f"max_layer_resident {doc_pool['max_layer_resident']}")
 
     warm_rows = []
     for name, doc, profile in (("decode-full", decode_full[1], "full"),

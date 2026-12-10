@@ -520,6 +520,32 @@ def test_judge_refuses_a_capture_with_a_missing_required_field(rehearsal, tmp_pa
     assert "preflight_free_bytes" in capsys.readouterr().err
 
 
+def test_judge_still_passes_with_partial_layer_saturation(rehearsal, tmp_path):
+    # The owner re-anchored the unlock and coverage bars (decision record
+    # familias-qwen4-serving-bar-reanchor): per-layer saturation depends on which experts the
+    # frozen prompts activate, so a layer below full residency must not fail the judge.
+    # Under the pre-reanchor bars this same evidence failed unlock:decode-full.
+    root = tmp_path / "partial"
+    _gather_results(rehearsal, root)
+    path = root / "decode-full.json"
+    doc = json.loads(path.read_text())
+    doc["pool"]["max_layer_resident"] = SPEC.num_experts - 3
+    path.write_text(json.dumps(doc))
+    assert bench.main(_judge_argv(rehearsal, root), spec=SPEC, reps=REPS) == 0
+    summary = json.loads((root / "judge" / "bench-summary.json").read_text())
+    assert summary["verdict"] == "PASS"
+    assert summary["checks"]["unlock:decode-full"]["ok"] is True
+    assert str(SPEC.num_experts - 3) in summary["checks"]["routing_coverage:decode-full"]["detail"]
+
+
+def test_routing_coverage_is_informational_for_every_full_profile_process(rehearsal):
+    summary = json.loads((rehearsal["judge"] / "bench-summary.json").read_text())
+    for name in ("decode-full", "ttft-2048-full", "ttft-8192-full"):
+        check = summary["checks"][f"routing_coverage:{name}"]
+        assert check["ok"] is True
+        assert "routing coverage" in check["detail"]
+
+
 def test_decode_refuses_to_overwrite_a_result(rehearsal, art):
     host = rehearsal["host"]
     decode = rehearsal["tmp"] / "decode.json"
