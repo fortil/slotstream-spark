@@ -175,6 +175,13 @@ def test_atomic_write_json_leaves_no_part(tmp_path):
     assert not (tmp_path / "x.json.part").exists()
 
 
+def test_atomic_write_json_creates_the_parent_directory(tmp_path):
+    p = tmp_path / "deep" / "nested" / "seq" / "decode.json"
+    atomic_write_json(p, {"b": 2})
+    assert json.loads(p.read_text()) == {"b": 2}
+    assert not list(p.parent.glob("*.part"))
+
+
 def test_rehash_done_drops_a_tampered_unit(tmp_path):
     slab_path = tmp_path / "slab.bin"
     unit = 64

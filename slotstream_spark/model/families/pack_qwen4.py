@@ -660,8 +660,12 @@ class ArtifactPaths:
 
 
 def atomic_write_json(path, obj) -> None:
-    """Write `obj` as JSON by atomic replace: `.part`, flush, fsync, replace, fsync of the dir."""
+    """Write `obj` as JSON by atomic replace: `.part`, flush, fsync, replace, fsync of the dir.
+
+    The parent directory is created when missing, so one helper owns every JSON output's
+    durability: the writers never need their own mkdir."""
     path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
     with open(part, "w") as f:
         json.dump(obj, f, indent=1)
