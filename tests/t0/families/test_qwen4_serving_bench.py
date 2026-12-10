@@ -546,6 +546,38 @@ def test_routing_coverage_is_informational_for_every_full_profile_process(rehear
         assert "routing coverage" in check["detail"]
 
 
+@pytest.mark.parametrize("which, mutate, needle", [
+    ("decode-full.json",
+     lambda d: d["pool_observed"].__setitem__("records", d["pool_observed"]["records"] - 1),
+     "unlock:decode-full"),
+    ("decode-full.json",
+     lambda d: (d["pool_observed"].__setitem__("group_experts",
+                                                d["pool_observed"]["group_experts"] - 1),
+                d["pool_observed"].__setitem__("max_call_experts",
+                                                d["pool_observed"]["group_experts"])),
+     "unlock:decode-full"),
+    ("decode-full.json",
+     lambda d: d.__setitem__("chunks_touched", bench.expected_chunks(SPEC) - 1),
+     "coverage:decode-full"),
+    ("ttft-ttft-8192-full.json",
+     lambda d: d["pool_observed"].__setitem__("records", d["pool_observed"]["records"] - 1),
+     "unlock:ttft-8192-full"),
+])
+def test_reanchored_unlock_and_coverage_bars_still_fail(rehearsal, tmp_path, which, mutate,
+                                                        needle):
+    # The re-anchor removed per-layer saturation from the binding part, not the pool claims
+    # themselves: records, group_experts and chunks_touched keep failing the judge.
+    root = tmp_path / "partial-fail"
+    _gather_results(rehearsal, root)
+    path = root / which
+    doc = json.loads(path.read_text())
+    mutate(doc)
+    path.write_text(json.dumps(doc))
+    assert bench.main(_judge_argv(rehearsal, root), spec=SPEC, reps=REPS) == 1
+    verdict = json.loads((root / "judge" / "verdict.json").read_text())
+    assert verdict["first_failure"].startswith(needle)
+
+
 def test_decode_refuses_to_overwrite_a_result(rehearsal, art):
     host = rehearsal["host"]
     decode = rehearsal["tmp"] / "decode.json"
