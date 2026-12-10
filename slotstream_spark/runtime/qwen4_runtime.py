@@ -155,11 +155,13 @@ class CountingLoader:
         self.ids_per_call: list[int] = []
         self.record_bytes_seen = 0
         self.embedding_row_count = 0
+        self._unique_ids: set[int] = set()
 
     def read_records(self, record_ids):
         ids = list(record_ids)
         self.counts["read_records"] += 1
         self.ids_per_call.append(len(ids))
+        self._unique_ids.update(int(i) for i in ids)
         rows = self._loader.read_records(ids)
         self.record_bytes_seen += int(np.asarray(rows).nbytes)
         return rows
@@ -185,7 +187,17 @@ class CountingLoader:
     def summary(self) -> dict:
         return {"calls": dict(self.counts), "read_records_ids_per_call": list(self.ids_per_call),
                 "read_records_bytes": self.record_bytes_seen,
+                "unique_records": len(self._unique_ids),
                 "embedding_row_count": self.embedding_row_count}
+
+    def unique_records(self) -> int:
+        """The number of distinct record ids this process read from the artifact."""
+        return len(self._unique_ids)
+
+    def chunks_touched(self, chunk_bytes=qwen4_artifact.CHUNK_BYTES) -> int:
+        """The number of distinct `experts.bin` chunks the read record ids span."""
+        return len({qwen4_artifact.chunk_of(self._loader.spec, rid, chunk_bytes)[0]
+                    for rid in self._unique_ids})
 
     def __getattr__(self, name):
         return getattr(self._loader, name)
@@ -195,14 +207,19 @@ class CountingLoader:
 class ExpertPool:
     """A bounded LRU of expert records over one int32 `[records, record_words]` buffer.
 
-    `top_k <= group_experts <= records < num_experts`: no layer can have all its experts
-    resident. Every miss is exactly one `loader.read_records([rid])` call."""
+    `top_k <= group_experts <= num_experts` and `group_experts <= records <=
+    qwen4_artifact.num_records(spec)`: a layer can hold all its experts resident and every
+    record of the artifact is reachable. Every miss is exactly one
+    `loader.read_records([rid])` call."""
 
     def __init__(self, loader, spec, *, records: int, group_experts: int, alloc, write):
-        if not spec.top_k <= group_experts <= records < spec.num_experts:
+        limit = qwen4_artifact.num_records(spec)
+        if not spec.top_k <= group_experts <= spec.num_experts:
             raise ValueError(f"pool bounds: need top_k {spec.top_k} <= group_experts "
-                             f"{group_experts} <= records {records} < num_experts "
-                             f"{spec.num_experts}")
+                             f"{group_experts} <= num_experts {spec.num_experts}")
+        if not group_experts <= records <= limit:
+            raise ValueError(f"pool bounds: need group_experts {group_experts} <= records "
+                             f"{records} <= num_records {limit}")
         self.loader = loader
         self.spec = spec
         self.records = int(records)
@@ -215,6 +232,7 @@ class ExpertPool:
         self._misses = 0
         self._evictions = 0
         self._record_reads = 0
+        self._layer_resident: dict[int, int] = {}
         self._max_layer_resident = 0
         self._max_call_experts = 0
 
@@ -237,15 +255,17 @@ class ExpertPool:
             if self._free:
                 slot = self._free.pop()
             else:
-                _, slot = self._lru.popitem(last=False)
+                (ev_layer, _ev_expert), slot = self._lru.popitem(last=False)
+                self._layer_resident[ev_layer] = self._layer_resident.get(ev_layer, 0) - 1
                 self._evictions += 1
             words = self.loader.read_records([self.loader.record_id(layer, e)])[0]
             self._write(self.buffer, slot, words)
             self._lru[key] = slot
+            self._layer_resident[layer] = self._layer_resident.get(layer, 0) + 1
             self._misses += 1
             self._record_reads += 1
-        resident = sum(1 for (l, _) in self._lru if l == layer)
-        self._max_layer_resident = max(self._max_layer_resident, resident)
+        self._max_layer_resident = max(self._max_layer_resident,
+                                       self._layer_resident.get(layer, 0))
         return {e: self._lru[(layer, e)] for e in wanted}
 
     def observed(self) -> dict:

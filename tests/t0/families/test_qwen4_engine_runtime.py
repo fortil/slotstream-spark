@@ -101,9 +101,10 @@ def test_backend_ops_and_ops_used_shape():
     assert len(rt.QWEN4_OPS_USED) == 18 and len(set(rt.QWEN4_OPS_USED)) == 18
 
 
-@pytest.mark.parametrize("records, group", [(12, 7), (8, 9), (256, 8), (300, 8)])
+@pytest.mark.parametrize("records, group", [(12, 7), (8, 9), (10241, 256), (256, 257), (300, 301)])
 def test_pool_bound_refusals(records, group):
-    # top_k 8, num_experts 256: need 8 <= group <= records < 256.
+    # top_k 8, num_experts 256, num_records 10,240: need 8 <= group <= 256 and
+    # group <= records <= 10,240.
     with pytest.raises(ValueError):
         rt.ExpertPool(FakeLoader(), QWEN4, records=records, group_experts=group, alloc=_alloc,
                       write=_write)
@@ -113,8 +114,14 @@ def test_pool_accepts_the_bounds():
     pool = rt.ExpertPool(FakeLoader(), QWEN4, records=8, group_experts=8, alloc=_alloc,
                          write=_write)
     assert pool.buffer.shape == (8, WORDS)
+    full = rt.ExpertPool(FakeLoader(), QWEN4, records=10240, group_experts=256, alloc=_alloc,
+                         write=_write)
+    assert full.buffer.shape == (10240, WORDS)
     with pytest.raises(ValueError):
-        rt.ExpertPool(FakeLoader(), QWEN4, records=256, group_experts=8, alloc=_alloc,
+        rt.ExpertPool(FakeLoader(), QWEN4, records=10241, group_experts=256, alloc=_alloc,
+                      write=_write)
+    with pytest.raises(ValueError):
+        rt.ExpertPool(FakeLoader(), QWEN4, records=10240, group_experts=257, alloc=_alloc,
                       write=_write)
 
 
@@ -175,6 +182,61 @@ def test_lru_counters_match_an_independent_replay():
     assert pool.counters() == _replay(trace, 12)
     assert all(n == 1 for n in loader.calls)
     assert len(loader.calls) == pool.counters()["record_reads"]
+
+
+def _replay_layer_resident(trace, records):
+    lru = OrderedDict()
+    free = list(range(records))
+    resident = {}
+    for layer, experts in trace:
+        for e in sorted(set(experts)):
+            if (layer, e) in lru:
+                lru.move_to_end((layer, e))
+        for e in sorted(set(experts)):
+            if (layer, e) in lru:
+                continue
+            if free:
+                slot = free.pop()
+            else:
+                (ev_layer, _ev_expert), slot = lru.popitem(last=False)
+                resident[ev_layer] = resident.get(ev_layer, 0) - 1
+            lru[(layer, e)] = slot
+            resident[layer] = resident.get(layer, 0) + 1
+    return resident
+
+
+@pytest.mark.parametrize("records, group, layers, span", [
+    (12, 9, 4, 14),          # partial pool with evictions
+    (256, 256, 1, 256),      # one full layer resident: max_layer_resident reaches 256
+])
+def test_layer_resident_counter_matches_an_independent_replay(records, group, layers, span):
+    rng = np.random.default_rng(11)
+    trace = []
+    for _ in range(120):
+        layer = int(rng.integers(0, layers))
+        count = int(rng.integers(1, 6))
+        trace.append((layer, [int(e) for e in rng.integers(0, span, size=count)]))
+    pool = _pool(FakeLoader(), records=records, group=group)
+    for layer, experts in trace:
+        pool.ensure(layer, experts)
+    assert pool._layer_resident == _replay_layer_resident(trace, records)
+    assert pool.counters()["max_layer_resident"] == _replay(trace, records)["max_layer_resident"]
+
+
+def test_counting_loader_unique_records_and_chunks_touched():
+    from slotstream_spark.model.families import qwen4_artifact
+    spy = FakeLoader()
+    counting = rt.CountingLoader(spy)
+    per_chunk = QWEN4.records_per_chunk(qwen4_artifact.CHUNK_BYTES)
+    ids = [c * per_chunk for c in range(25)]
+    ids += [0, ids[-1]]     # duplicates change nothing
+    counting.read_records(ids)
+    assert counting.unique_records() == 25
+    assert counting.chunks_touched() == 25
+    expected = {qwen4_artifact.chunk_of(QWEN4, rid)[0] for rid in ids}
+    assert counting.chunks_touched() == len(expected)
+    assert counting.summary()["unique_records"] == 25
+    assert counting.record_bytes_seen == 27 * QWEN4.expert_record.bytes_total
 
 
 def test_counting_loader_one_id_per_call_and_delegation():

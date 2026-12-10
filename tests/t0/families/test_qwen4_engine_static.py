@@ -31,6 +31,7 @@ GLUE = RUNTIME / "qwen4_engine.py"
 BNP = RUNTIME / "qwen4_backend_np.py"
 BTORCH = RUNTIME / "qwen4_backend_torch.py"
 BRT = RUNTIME / "qwen4_runtime.py"
+SERVING = RUNTIME / "qwen4_serving.py"
 EXECUTION = (GLUE, BNP, BTORCH)
 SMOKE = ROOT / "tools" / "amd" / "smoke_qwen4_engine.py"
 GPU_TEST = ROOT / "tests" / "t0" / "families" / "test_qwen4_engine_gpu.py"
@@ -44,6 +45,8 @@ ALLOWED_IMPORTS = {
            FAM + "qwen4_artifact.CHUNK_BYTES", FAM + "qwen4_loader.Qwen4Loader",
            FAM + "qwen4_ref_engine.check_spec", FAM + "qwen4_ref_engine.Trace",
            "slotstream_spark.model.ngram_hash.NgramHasher"},
+    SERVING: {"dataclasses.dataclass", FAM + "qwen4.QWEN4", FAM + "qwen4_artifact", FAM + "pack_qwen4",
+              RUN + "qwen4_runtime"},
     BRT: {"numpy", "collections.OrderedDict", "dataclasses.dataclass", "json", "pathlib.Path",
           "typing", FAM + "qwen4", FAM + "qwen4_artifact", FAM + "pack_qwen4",
           FAM + "qwen4_ref_engine.Trace"},
@@ -103,7 +106,7 @@ def _ops_of(tree):
 
 
 # --- (a) import allowlists --------------------------------------------------------------
-@pytest.mark.parametrize("path", [GLUE, BRT, BNP, BTORCH], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [GLUE, BRT, BNP, BTORCH, SERVING], ids=lambda p: p.name)
 def test_import_allowlist(path):
     imports = _imports(_tree(path))
     extra = imports - ALLOWED_IMPORTS[path]
@@ -297,7 +300,8 @@ def test_this_file_pins_no_tile_value():
 # --- (g) numpy modules import without torch --------------------------------------------------------------
 def test_glue_runtime_and_numpy_backends_import_with_torch_blocked():
     code = (f"import sys; sys.path.insert(0, {str(ROOT)!r}); sys.modules['torch'] = None\n"
-            "from slotstream_spark.runtime import qwen4_runtime, qwen4_backend_np, qwen4_engine\n"
+            "from slotstream_spark.runtime import qwen4_runtime, qwen4_backend_np, qwen4_engine, "
+            "qwen4_serving\n"
             "print('ok')\n")
     out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True,
                          cwd=ROOT, env={"PATH": "/usr/bin:/bin"})
@@ -571,7 +575,7 @@ def test_gpu_battery_shape():
 TIMING_NAMES = {"perf_counter", "monotonic", "process_time", "elapsed_time", "Event"}
 
 
-@pytest.mark.parametrize("path", [GLUE, BRT, BNP, BTORCH, SMOKE, GPU_TEST], ids=lambda p: p.name)
+@pytest.mark.parametrize("path", [GLUE, BRT, BNP, BTORCH, SERVING, SMOKE, GPU_TEST], ids=lambda p: p.name)
 def test_no_timing_primitive(path):
     if not path.exists():
         pytest.skip(f"{path.name} does not exist yet")

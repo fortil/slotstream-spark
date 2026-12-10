@@ -251,9 +251,34 @@ def test_window_and_vocab_refusals_leave_state_untouched(art):
 
 def test_pool_bounds_are_enforced_by_the_engine(art):
     with pytest.raises(ValueError):
-        make_engine(art, pool=4, group=2)
+        make_engine(art, pool=13, group=4)
     with pytest.raises(ValueError):
-        make_engine(art, pool=3, group=1)
+        make_engine(art, pool=6, group=5)
+
+
+def test_full_pool_matches_bounded_pool_bit_for_bit(art):
+    spec = art["spec"]
+    bounded = make_engine(art, pool=3, group=2)
+    want = bounded.prefill(MODEL_PROMPT)
+    loader = Qwen4Loader(art["dir"], spec, chunk_bytes=MODEL_CHUNK_BYTES, allow_buffered=True)
+    _OPEN.append(loader)
+    counting = rt.CountingLoader(loader)
+    full = Qwen4Engine(bnp.Ref64Backend(), counting, pool_records=12, group_experts=4,
+                       block_m=8)
+    got = full.prefill(MODEL_PROMPT)
+    assert _rel(got, want) <= LIMIT
+    counters = full.pool.counters()
+    assert counters["evictions"] == 0
+    assert counters["misses"] == counters["record_reads"] == counting.unique_records()
+    full.prefill(MODEL_PROMPT)
+    again = full.pool.counters()
+    assert again["misses"] == counters["misses"]
+    assert again["record_reads"] == counters["record_reads"]
+    assert again["hits"] > counters["hits"]
+    assert full.pool.counters()["max_layer_resident"] == spec.num_experts
+    twin_full = make_engine(art, bnp.TwinBackend(), pool=12, group=4)
+    twin_bounded = make_engine(art, bnp.TwinBackend(), pool=3, group=2)
+    assert np.array_equal(twin_full.prefill(MODEL_PROMPT), twin_bounded.prefill(MODEL_PROMPT))
 
 
 def test_engine_never_reads_whole_layers(art):
