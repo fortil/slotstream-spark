@@ -1,0 +1,8 @@
+battery-gpu rc=4
+prompts rc=0
+prompts-sha rc=0
+battery-gpu rc=0
+ref rc=0 (orphan completed, output verified)
+gpu rc=0
+quant8 rc=0
+judge rc=2

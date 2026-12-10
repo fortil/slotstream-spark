@@ -535,8 +535,29 @@ def _row_at(tdoc, row):
     return None
 
 
+def _shared_rows_limit(probe, sid, t) -> int:
+    """The last row the probe and a free target scored on identical contexts. The probe scored prompt plus
+    the oracle greedy continuation, the free variant prompt plus the engine generated tokens: the shared
+    run starts at `prefill_len - 1` and ends at the first row whose engine-free token diverges from the
+    probe top1, or where either side holds no record. Rows past it sit on different contexts."""
+    p = t["prefill_len"]
+    limit = p - 1
+    k = 1
+    while True:
+        r = p + k - 2
+        vrow = _row_at(t, r)
+        prec = probe.record(sid, r)
+        if (vrow is None or prec is None or "engine_free" not in vrow.get("path_logits", {})
+                or vrow["path_logits"]["engine_free"]["token"] != prec["top1"]):
+            return limit
+        limit = p + k - 1
+        k += 1
+
+
 def build_comparison(probe, docs) -> dict:
-    """The comparison per decisive position. `docs` = variant documents. Records only: no verdict."""
+    """The comparison per decisive position. `docs` = variant documents. Records only: no verdict.
+    A free target may be longer than the probe: both share the prompt and an initial run of continuation
+    tokens, so its per-row agreement is counted only within that shared run and the entry says so."""
     names = {d["variant"] for d in docs}
     if len(names) != len(docs):
         raise Refused("two variant files carry the same variant name")
@@ -552,10 +573,22 @@ def build_comparison(probe, docs) -> dict:
         rec = probe.record(sid, decisive)
         if rec is None:
             raise Refused(f"{sid}: the probe does not hold row {decisive}")
+        shared = {}
         for d in ordered:
             t = d["targets"].get(sid)
-            if t is not None and (t["length"] != pdoc.get("length") or t["decisive_row"] != decisive):
+            if t is None:
+                continue
+            if t["decisive_row"] != decisive:
                 raise Refused(f"{sid}: {d['variant']} scored another sequence than the probe")
+            if t["length"] == pdoc.get("length"):
+                continue
+            if not sid.startswith("free-"):
+                raise Refused(f"{sid}: {d['variant']} scored another sequence than the probe")
+            limit = _shared_rows_limit(probe, sid, t)
+            if decisive > limit:
+                raise Refused(f"{sid}: {d['variant']} left the probe sequence before the decisive row "
+                              f"(shared context up to row {limit})")
+            shared[d["variant"]] = limit
         entry = {"decisive_row": decisive, "oracle_bf16": {
             "top1": rec.get("top1"), "top2": rec.get("top2"), "margin": rec["margin"], "max_abs_z": rec["max_abs_z"],
             "threshold": gt._threshold(rec)}, "variants": {}}
@@ -567,15 +600,23 @@ def build_comparison(probe, docs) -> dict:
             if at is None:
                 raise Refused(f"{sid}: {d['variant']} holds no row {decisive}")
             compared = matches = 0
+            limit = shared.get(d["variant"])
             for r in t["rows"]:
+                if limit is not None and r["position"] > limit:
+                    continue
                 orc = probe.record(sid, r["position"])
                 if orc is not None and orc.get("top1") is not None:
                     compared += 1
                     matches += int(r["top1"] == orc["top1"])
-            entry["variants"][d["variant"]] = {
+            v_entry = {
                 "kind": d.get("kind"), "top1": at["top1"], "top2": at["top2"], "margin": at["margin"],
                 "max_abs_z": at["max_abs_z"], "argmax_equals_oracle": bool(at["top1"] == rec.get("top1")),
                 "path_logits": at.get("path_logits", {}), "rows_compared": compared, "rows_argmax_equal": matches}
+            if limit is not None:
+                v_entry.update({"shared_rows_limit": limit, "probe_length": pdoc.get("length"),
+                                "variant_length": t["length"],
+                                "rows_beyond_shared": sum(1 for r in t["rows"] if r["position"] > limit)})
+            entry["variants"][d["variant"]] = v_entry
         result["targets"][sid] = entry
     return result
 
@@ -590,9 +631,18 @@ def render_table(comparison) -> str:
                   f"threshold {o['threshold']:.4f}", "",
                   "| variant | top1 | top2 | margin | argmax equals oracle | rows argmax equal |",
                   "|---|---|---|---|---|---|"]
+        notes = []
         for name, v in e["variants"].items():
             lines.append(f"| {name} | {v['top1']} | {v['top2']} | {v['margin']:.4f} | "
                          f"{'yes' if v['argmax_equals_oracle'] else 'no'} | {v['rows_argmax_equal']} of {v['rows_compared']} |")
+            if "shared_rows_limit" in v:
+                notes.append(f"{name} scored a different continuation than the probe (the engine tokens "
+                             f"after the prompt versus the oracle): per-row agreement was counted only "
+                             f"within the shared context up to row {v['shared_rows_limit']}, "
+                             f"excluding {v['rows_beyond_shared']} rows beyond it.")
+        if notes:
+            lines.append("")
+            lines.extend(notes)
         lines.append("")
     return "\n".join(lines)
 

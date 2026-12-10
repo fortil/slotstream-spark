@@ -355,6 +355,7 @@ def test_comparison_table_has_threshold_margins_and_argmax_equality():
     assert e["variants"]["ref-fp64"]["margin"] == 0.75
     assert e["variants"]["gpu-prefill"]["rows_compared"] == 9 and e["variants"]["gpu-prefill"]["rows_argmax_equal"] == 8
     assert "verdict" not in json.dumps(cmp_).lower().replace("no verdict", "")
+    assert "shared_rows_limit" not in e["variants"]["gpu-decode"]        # equal lengths share the whole run
     table = ab.render_table(cmp_)
     assert "| gpu-decode | 5 | 6 | 0.2500 | yes | 9 of 9 |" in table and "no verdict" in table
 
@@ -377,6 +378,85 @@ def test_comparison_refuses_inconsistent_inputs(what):
         docs = [doc, _variant("ref-fp64", {"tf-p07-off": (30, 24, _rows(5))})]
     with pytest.raises(ab.Refused):
         ab.build_comparison(probe, docs)
+
+
+def _free_probe(length=12):
+    """A probe over free-p20-off whose top1 at row p is 100 + p, so the shared run is controlled per row."""
+    recs = [{"position": p, "top1": 100 + p, "top2": 6, "z1": 9.0, "z2": 8.5, "margin": 0.5,
+             "max_abs_z": 10.0} for p in range(length - 1)]
+    return gt.Probe({"free-p20-off": {"doc": {"format": gt.PROBE_FORMAT, "id": "free-p20-off",
+                                              "length": length, "positions": recs}}})
+
+
+def _free_variant(length=14, decisive=6, prefill=5, fed=None, top1_at=None, variant="gpu-decode"):
+    """A free target longer than the probe: rows prefill - 1 .. length - 2, each holding the engine-free
+    token the variant fed next. `fed` maps a row to that token; `top1_at` overrides the variant top1."""
+    fed = fed or {}
+    rows = [{"position": p, "top1": (top1_at or {}).get(p, 100 + p), "top2": 6, "z1": 3.0, "z2": 2.75,
+             "margin": 0.25, "max_abs_z": 4.0,
+             "path_logits": {"engine_free": {"token": fed.get(p, 100 + p), "logit": 1.0}}}
+            for p in range(prefill - 1, length - 1)]
+    doc = _variant(variant, {"free-p20-off": (length, decisive, rows)})
+    doc["targets"]["free-p20-off"]["prefill_len"] = prefill
+    return doc
+
+
+def test_comparison_counts_a_free_target_only_within_the_shared_run():
+    probe = _free_probe()
+    # prefill 5: rows 4..7 feed the oracle tokens (100 + p), so rows 4..8 share the probe context and
+    # row 8 is the first divergence (999 != 108): the limit is 8
+    doc = _free_variant(fed={4: 104, 5: 105, 6: 106, 7: 107, 8: 999}, top1_at={5: 7})
+    cmp_ = ab.build_comparison(probe, [doc])
+    v = cmp_["targets"]["free-p20-off"]["variants"]["gpu-decode"]
+    assert v["shared_rows_limit"] == 8 and v["probe_length"] == 12 and v["variant_length"] == 14
+    assert v["rows_beyond_shared"] == 4                      # rows 9..12 sit past the shared context
+    assert v["rows_compared"] == 5 and v["rows_argmax_equal"] == 4   # rows 4..8 only, row 5 disagrees
+    assert v["argmax_equals_oracle"] is True                 # row 6: the variant top1 106 equals the probe
+    table = ab.render_table(cmp_)
+    assert "scored a different continuation than the probe" in table and "up to row 8" in table
+    assert "excluding 4 rows beyond it" in table
+
+
+def test_comparison_accepts_a_free_target_at_the_walk_limit():
+    probe = _free_probe()
+    # rows 4..7 feed the oracle tokens and row 8 feeds 999: the shared run ends at row 8, and the decisive
+    # row equals that limit. The acceptance check is >, not >=, so the comparison must stand; a flipped
+    # comparison would refuse here.
+    doc = _free_variant(decisive=8, fed={4: 104, 5: 105, 6: 106, 7: 107, 8: 999})
+    cmp_ = ab.build_comparison(probe, [doc])
+    v = cmp_["targets"]["free-p20-off"]["variants"]["gpu-decode"]
+    assert v["shared_rows_limit"] == 8 and v["rows_compared"] == 5 and v["rows_beyond_shared"] == 4
+    assert v["argmax_equals_oracle"] is True                 # the row-8 top1 108 matches the probe oracle
+
+
+def test_render_table_keeps_every_variant_row_inside_the_markdown_table():
+    probe = _free_probe()
+    docs = [_free_variant(fed={4: 104, 5: 105, 6: 106, 7: 107, 8: 999}),
+            _free_variant(variant="gpu-prefill", fed={4: 104, 5: 105, 6: 106, 7: 107, 8: 999})]
+    table = ab.render_table(ab.build_comparison(probe, docs))
+    lines = table.splitlines()
+    row_idx = [i for i, line in enumerate(lines) if line.startswith("|")]
+    assert len(row_idx) >= 4                                # header, separator and one row per variant
+    assert row_idx == list(range(row_idx[0], row_idx[0] + len(row_idx))), "table rows are not consecutive"
+    first_note = next(i for i, line in enumerate(lines) if "scored a different continuation than the probe" in line)
+    assert lines[first_note - 1] == ""                       # a blank line separates the table from its notes
+    assert first_note > row_idx[-1], "a note line breaks the table"
+    assert all(not lines[i].startswith("|") for i in range(row_idx[-1] + 1, first_note + 2))
+
+
+def test_comparison_refuses_a_free_target_that_leaves_the_probe_run_before_the_decisive_row():
+    probe = _free_probe()
+    doc = _free_variant(decisive=6, fed={4: 999})
+    with pytest.raises(ab.Refused, match=r"gpu-decode.*left the probe sequence before the decisive row "
+                                         r"\(shared context up to row 4\)"):
+        ab.build_comparison(probe, [doc])
+
+
+def test_comparison_refuses_a_length_mismatch_outside_free_targets():
+    probe = _probe()
+    doc = _variant("gpu-decode", {"tf-p07-off": (31, 24, _rows(5))})
+    with pytest.raises(ab.Refused, match="scored another sequence than the probe"):
+        ab.build_comparison(probe, [doc])
 
 
 def _write_probe_dir(path, sid="tf-p07-off", length=30, decisive=24):

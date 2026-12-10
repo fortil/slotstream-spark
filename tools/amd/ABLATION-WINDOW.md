@@ -84,7 +84,7 @@ On 75, wait for the neighbor to return to baseline and run the step again. On 76
 
 ## Capture
 
-Copy `rc.txt`, the step logs, `$W/out/*/*.json` and `$CAP/judge` into `<cap-root>/<STAMP>-familias-qwen4-ablation-toolcall`. To keep it in the repo, copy it to `db/sources/runs/<YYYY>/<MM>/<cap-id>/`, add the line `!db/sources/runs/<YYYY>/<MM>/<cap-id>/` next to the other exceptions in `.gitignore`, and run `python tools/evidence_scrub.py --check <capture-dir>` and `python tools/private_terms_check.py --paths <capture-dir>`. No file carries a host name, a user name or an absolute path.
+Copy `rc.txt`, the step logs, `$W/out/*/*.json` and `$CAP/judge` into `<cap-root>/<STAMP>-familias-qwen4-ablation-toolcall`. Then write `verdict.json` from the captured evidence, never by hand: a small script reads the capture, checks that `END` holds `window complete`, that the last `rc` of every step in `rc.txt` is 0, that the judge outputs exist and parse, and only then writes `{"rc": 0, "cut": null}`; any failed check writes `{"rc": <step rc>, "cut": <reason>}` or nothing at all. The file records window completion for `tools/db_check.py` and carries no claim the captured files do not back. To keep it in the repo, copy it to `db/sources/runs/<YYYY>/<MM>/<cap-id>/`, add the line `!db/sources/runs/<YYYY>/<MM>/<cap-id>/` next to the other exceptions in `.gitignore`, and run `python tools/evidence_scrub.py --check <capture-dir>` and `python tools/private_terms_check.py --paths <capture-dir>`. No file carries a host name, a user name or an absolute path.
 
 ## Timing rule
 

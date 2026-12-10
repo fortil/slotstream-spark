@@ -1,0 +1,10 @@
+health: mem_avail_mib=79608 cpu_c=46.5 gpu_c=43.0 gtt_used_mib=35894 load1=1.78
+....                                                                     [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED tests/t0/families/test_qwen4_ablation_gpu.py::test_route_is_the_identity_without_the_flag_and_bf16_rounding_with_it
+PASSED tests/t0/families/test_qwen4_ablation_gpu.py::test_pool_write_dequantizes_and_requantizes_like_the_numpy_twin
+PASSED tests/t0/families/test_qwen4_ablation_gpu.py::test_gpu_writes_four_variants_and_decode_matches_prefill_closely
+PASSED tests/t0/families/test_qwen4_ablation_gpu.py::test_quant8_writes_its_variants_and_the_control
+4 passed in 20.50s
+health: mem_avail_mib=79620 cpu_c=53.9 gpu_c=45.0 gtt_used_mib=35894 load1=2.35
