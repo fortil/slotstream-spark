@@ -213,7 +213,11 @@ resolve_preflight() {
 build_preflight_cmd() {
   CMD=()
   if [ "$PREFLIGHT_MODE" = "podman" ]; then
-    CMD+=("$PODMAN_BIN" run --rm -w /work -v "$TREE":/work:ro
+    # label=disable keeps the preflight container working on SELinux-enforcing
+    # hosts: without it the mounted tree is unreadable and the check reports a
+    # config refusal instead of the guard measurement (same flag the serve
+    # command already carries for the same reason)
+    CMD+=("$PODMAN_BIN" run --rm --security-opt label=disable -w /work -v "$TREE":/work:ro
           --entrypoint /opt/venv/bin/python "$IMAGE"
           tools/amd/serve_qwen4.py preflight --profile "$PROFILE")
   elif [ "$PREFLIGHT_MODE" = "command" ]; then

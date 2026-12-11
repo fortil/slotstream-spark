@@ -125,6 +125,18 @@ def test_no_bulk_reads_or_thermal_paths():
             assert banned not in text, (path.name, banned)
 
 
+def test_wrapper_preflight_container_carries_label_disable():
+    """The podman preflight needs the same SELinux flag as the serve container:
+    on an enforcing host the mounted tree is unreadable without it, which turns
+    every guard measurement into a config refusal (found live on the AMD host,
+    2026-12-11)."""
+    text = WRAPPER.read_text()
+    start = text.index("build_preflight_cmd()")
+    end = text.index("preflight_once()")
+    body = text[start:end]
+    assert "--security-opt label=disable" in body
+
+
 def _statement_dumps(path, name):
     """ast.dump of every statement of one top-level function, its docstring dropped
     (the prose may differ; the code may not)."""
