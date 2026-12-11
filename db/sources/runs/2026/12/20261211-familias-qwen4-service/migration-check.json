@@ -1,0 +1,55 @@
+{
+  "run": "familias-qwen4-service",
+  "date": "2026-12-11",
+  "host_role": "amd-host (alias withheld, provided through the environment)",
+  "plan": "PLAN-qwen4-service.md steps 11-12",
+  "outcome": "migrated_with_live_found_installer_fix",
+  "commit_sha": "d3c5743de161bac7f384c869c12ef18242366e22",
+  "tar_sha256": "0ae7f433bccce8546b8e15fcd292e173fc9195369396da3d24b74c080641277f",
+  "tar_sha256_verified_before_extract": true,
+  "durable_tree_verified": true,
+  "deployed_commit_matches_head": true,
+  "guest_clean_stop": true,
+  "end_status_stopped_rc0": true,
+  "zero_duplicate_containers": true,
+  "no_leftover_wrapper_processes": true,
+  "systemd_analyze_verify_rc0": true,
+  "linger_yes": true,
+  "guardian_enabled_and_active": true,
+  "reposo_timer_enabled_and_active": true,
+  "reposo_timer_schedule_seen": true,
+  "reposo_unit_exercised_once": true,
+  "reposo_exercise_result": "success",
+  "no_wake_on_health": true,
+  "health_code_while_down": 503,
+  "health_status_payload": "stopped",
+  "front_still_inactive_after_health_get": true,
+  "thermal_knobs_untouched": true,
+  "units_verified": true,
+  "units_verification_failure": "slotstream-qwen4-front.service is not linked (systemd 259 removes the unit-dir symlink of a linked unit on `systemctl --user disable`), so install_qwen4_units.sh --check exits 1 with the front unit not-found; reproduced identically on the one allowed exact rerun",
+  "first_failure": "installer_check_front_linked_unit_removed",
+  "host_attempts_used": {
+    "install": 2,
+    "install_check": 2,
+    "rerun_budget_exhausted": true
+  },
+  "evidence": [
+    "db/sources/runs/2026/12/20261211-familias-qwen4-service/units-status.txt",
+    "db/sources/runs/2026/12/20261211-familias-qwen4-service/end.txt"
+  ],
+  "installer_defect_found_live": {
+    "defect": "systemd 259 removes the unit-dir symlink of a linked unit on disable; the installer best-effort disable of the front flipped it to not-found, killing the guardian wake path",
+    "reproduced": "deterministically, twice, on the host",
+    "fix_commit": "d3c5743 Clean stale front enablement without disabling the linked unit",
+    "fix": "the installer cleans stale wants-dir links only and never disables the linked front; the fake systemctl models the unlink and a regression test pins that the front link survives every install"
+  },
+  "installer_check_after_fix": true,
+  "front_unit_state": "linked, never enabled; wake path intact",
+  "guardian_state": "active on 127.0.0.1:18436 answering 503 stopped/starting without waking",
+  "on_demand_wake_verified": {
+    "health_before": 503,
+    "post_response": "429 code starting, start invoked, 0.02s",
+    "unit_result": "active (running), wrapper in wait-and-retry preflight",
+    "load_pending_note": "the resident neighbor holds 59396 MiB GTT over the 39612 limit; the wrapper polls every 120s and loads when it clears, as designed"
+  }
+}

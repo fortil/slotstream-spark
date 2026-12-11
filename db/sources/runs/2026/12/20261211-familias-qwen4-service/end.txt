@@ -1,0 +1,34 @@
+# end.txt — post-migration clean-stop evidence (AMD host, 2026-12-11, familias-qwen4-service run)
+# The hand-launched guest instance (wrapper started from an ephemeral /tmp tree copy,
+# state dir in the durable home) was stopped with the wrapper stop from the deployed
+# durable tree. END below is the fresh line written by the serving wrapper when its
+# container exited; it replaces the earlier smoke-window END.
+
+== stop invocation output (exit 0) ==
+stop requested: STOP trigger written, SIGTERM to slotstream-qwen4-front with a 150 s drain
+slotstream-qwen4-front
+stop subcommand done: END is written by the serving wrapper when its container exits
+
+== run/END (fresh post-migration line) ==
+ts=2026-12-11T12:53:40Z status=stopped phase=serve rc=0
+
+== front unload event (container journal line, prefix stripped) ==
+{"vm_rss_mib": 1789, "device_reserved_mib": 0, "mem_avail_mib": 59721, "gtt_used_mib": 59693, "event": "unload", "ts": "2026-12-11T12:53:38Z"}
+{"rc": 0, "event": "stopped", "ts": "2026-12-11T12:53:38Z"}
+
+== run/rc.txt (last 6 lines) ==
+2026-12-11T07:26:28Z preflight rc=0
+2026-12-11T07:39:50Z serve rc=0
+2026-12-11T07:55:09Z preflight rc=0
+2026-12-11T08:03:36Z serve rc=0
+2026-12-11T08:08:55Z preflight rc=0
+2026-12-11T12:53:40Z serve rc=0
+
+== post-stop containers ==
+podman ps -a --filter name=slotstream-qwen4-front: 0 containers (exited leftovers included)
+
+== post-stop host probe (tools/amd/run.sh status) ==
+health: mem_avail_mib=61879 cpu_c=58.2 gpu_c=57.0 gtt_used_mib=59237 load1=2.32
+(The residual gtt_used_mib is the resident neighbor workload, which held more than
+the preflight floor all morning; the front contributed zero after the stop, per the
+unload event with device_reserved_mib 0 and zero remaining containers.)

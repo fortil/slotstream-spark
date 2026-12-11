@@ -1,0 +1,94 @@
+# units-status.txt — AMD-host migration capture (2026-12-11, familias-qwen4-service run)
+# Sanitized: home paths written as ~, owner names and host names redacted.
+# Outcome: migration BLOCKED on one deterministic installer defect (see the FAIL block
+# below); every other migration sub-check passed. Details in the run report.
+
+== deployed tree stamp (.deployed-commit) ==
+commit=3a5bc9b1f8f0f157f8db617eccdf9e0f90079a73
+tar_sha256=0ae7f433bccce8546b8e15fcd292e173fc9195369396da3d24b74c080641277f
+
+== install_qwen4_units.sh, first run (exit 0) ==
+link: slotstream-qwen4-front.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-front.service
+link: slotstream-qwen4-guardian.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-guardian.service
+link: slotstream-qwen4-reposo.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.service
+link: slotstream-qwen4-reposo.timer -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.timer
+daemon-reload: ok
+verify: ok
+Linger=yes
+Created symlink '~/.config/systemd/user/default.target.wants/slotstream-qwen4-guardian.service' -> '~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-guardian.service'.
+Created symlink '~/.config/systemd/user/timers.target.wants/slotstream-qwen4-reposo.timer' -> '~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.timer'.
+enabled: slotstream-qwen4-guardian.service slotstream-qwen4-reposo.timer (never slotstream-qwen4-front.service)
+started: slotstream-qwen4-guardian.service slotstream-qwen4-reposo.timer
+
+== install_qwen4_units.sh (exact rerun) + install_qwen4_units.sh --check (exit 1) ==
+link: slotstream-qwen4-front.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-front.service
+link: slotstream-qwen4-guardian.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-guardian.service
+link: slotstream-qwen4-reposo.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.service
+link: slotstream-qwen4-reposo.timer -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.timer
+daemon-reload: ok
+verify: ok
+Linger=yes
+enabled: slotstream-qwen4-guardian.service slotstream-qwen4-reposo.timer (never slotstream-qwen4-front.service)
+started: slotstream-qwen4-guardian.service slotstream-qwen4-reposo.timer
+FAIL: slotstream-qwen4-front.service is not linked to ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-front.service (found: nothing)
+link: slotstream-qwen4-guardian.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-guardian.service
+link: slotstream-qwen4-reposo.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.service
+link: slotstream-qwen4-reposo.timer -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.timer
+verify: ok
+Linger=yes
+enabled: slotstream-qwen4-guardian.service
+enabled: slotstream-qwen4-reposo.timer
+front at boot: not-found (never enabled)
+
+== diagnosis ==
+systemd 259 (259.10-1.fc44)
+The installer links all four units, then runs `systemctl --user disable
+slotstream-qwen4-front.service` (install_qwen4_units.sh line 152, best-effort,
+silenced). On this systemd, disable of a unit whose only artifact is the
+unit-dir symlink (state: linked, no [Install] section) REMOVES that symlink,
+so the front unit flips from linked to not-found seconds after being linked.
+Both runs failed identically, so the defect is deterministic, not transient.
+Consequence: `systemctl --user start slotstream-qwen4-front.service` (the
+guardian's wake path and the maintenance path) fails with unit not-found; the
+on-demand wake is dead until the unit is linked again.
+The Mac-side fake-systemctl tests model disable as a no-op that keeps the link
+(tests/t0/families/test_qwen4_service_deploy.py line 338 pins the disable call
+and line 381 expects "front at boot: disabled"), so the divergence was not
+visible on the Mac.
+
+== unit-state snapshot after the failed check ==
+== systemd ==
+systemd 259 (259.10-1.fc44)
+== deployed-commit ==
+commit=3a5bc9b1f8f0f157f8db617eccdf9e0f90079a73
+tar_sha256=0ae7f433bccce8546b8e15fcd292e173fc9195369396da3d24b74c080641277f
+== unit files ==
+UNIT FILE                         STATE   PRESET
+slotstream-qwen4-guardian.service enabled disabled
+slotstream-qwen4-reposo.service   linked  disabled
+slotstream-qwen4-reposo.timer     enabled disabled
+
+3 unit files listed.
+== symlinks ==
+lrwxrwxrwx. 1 <owner> <owner> 83 Dec 11 07:57 ~/.config/systemd/user/slotstream-qwen4-guardian.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-guardian.service
+lrwxrwxrwx. 1 <owner> <owner> 81 Dec 11 07:57 ~/.config/systemd/user/slotstream-qwen4-reposo.service -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.service
+lrwxrwxrwx. 1 <owner> <owner> 79 Dec 11 07:57 ~/.config/systemd/user/slotstream-qwen4-reposo.timer -> ~/slotstream-amd/qwen4-front/tree/deploy/slotstream-qwen4-reposo.timer
+== states ==
+slotstream-qwen4-front.service active=inactive enabled=not-found
+slotstream-qwen4-guardian.service active=active enabled=enabled
+slotstream-qwen4-reposo.service active=inactive enabled=linked
+slotstream-qwen4-reposo.timer active=active enabled=enabled
+== linger ==
+Linger=yes
+== containers ==
+0
+== timer ==
+NEXT                           LEFT LAST                              PASSED UNIT                          ACTIVATES
+Fri 2026-12-11 08:03:02 -05 4min 2s Fri 2026-12-11 07:54:22 -05 4min 37s ago slotstream-qwen4-reposo.timer slotstream-qwen4-reposo.service
+
+== reposo exercise ==
+Result=success
+ExecMainStatus=0
+== health ==
+503
+{"status": "stopped", "model": "qwen4-35b-a3b", "unit": "slotstream-qwen4-front.service", "unit_state": "inactive", "detail": {"ts": "2026-12-11T12:53:40Z", "status": "stopped", "phase": "serve", "rc": "0"}}

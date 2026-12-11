@@ -1,0 +1,6 @@
+{
+  "rc": 0,
+  "verdict": "ok",
+  "first_failure": null,
+  "note": "installer defect found live, fixed in d3c5743, redeployed, installer --check green; on-demand wake verified to the unit-start boundary with the load pending the neighbor GTT"
+}

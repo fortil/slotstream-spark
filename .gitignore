@@ -99,3 +99,4 @@ db/sources/runs/*/*/*/
 !db/sources/runs/2026/12/20261209T095500-familias-qwen4-ablation-toolcall/
 !db/sources/runs/2026/12/20261210T041109-familias-qwen4-serving-bench/
 !db/sources/runs/2026/12/20261211T081000-familias-qwen4-front-smoke/
+!db/sources/runs/2026/12/20261211-familias-qwen4-service/
