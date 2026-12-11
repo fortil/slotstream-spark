@@ -39,12 +39,16 @@ from slotstream_spark.runtime import qwen4_serving as sv  # noqa: E402
 from slotstream_spark.server import qwen4_front as F  # noqa: E402
 import serve_qwen4 as serve_mod  # noqa: E402
 import qwen4_gate_common as gate_common  # noqa: E402
+import qwen4_guardian as guardian_mod  # noqa: E402
+import qwen4_reposo as reposo_mod  # noqa: E402
 from serve_qwen4 import StubAdapter  # noqa: E402
 
 GATE_CAPTURE = ROOT / "db" / "sources" / "runs" / "2026" / "12" \
     / "20261208T205513-familias-qwen4-gate-toolcall"
 RUNBOOK = ROOT / "tools" / "amd" / "QWEN4-FRONT-RUNBOOK.md"
 WRAPPER = ROOT / "tools" / "amd" / "qwen4_front_service.sh"
+SYNC_SCRIPT = ROOT / "tools" / "amd" / "sync_qwen4_tree.sh"
+INSTALL_SCRIPT = ROOT / "tools" / "amd" / "install_qwen4_units.sh"
 SMOKE = ROOT / "tools" / "amd" / "smoke_qwen4_front.sh"
 UNIT = ROOT / "deploy" / "slotstream-qwen4-front.service"
 CAPTURED_PROMPT_SHA256 = "dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1"
@@ -1626,6 +1630,7 @@ FAKE_PODMAN = '#!/usr/bin/env bash\n' \
               'esac\n'
 
 FAKE_CUT_PODMAN = '#!/usr/bin/env bash\n' \
+                  'if [ "$1" != "run" ]; then exit 0; fi\n' \
                   'N=$(cat "$FAKE_SERVE_COUNT" 2>/dev/null || echo 0)\n' \
                   'N=$((N+1)); echo "$N" > "$FAKE_SERVE_COUNT"\n' \
                   'if [ "$N" -le 1 ]; then exit 76; fi\n' \
@@ -1814,9 +1819,10 @@ def test_runbook_characters_local_paths_and_pins():
             if ch in text] == []
     assert [name for pattern, name in docs_check.LOCAL if pattern.search(text)] == []
     for pin in ("39612", "55,084,111 kB", "65,966,671 kB", "127.0.0.1:18436",
-                "18437", "status=cut rc=76", "status=aborted rc=137",
+                "127.0.0.1:18438", "18437", "status=cut rc=76", "status=aborted rc=137",
                 "uncertified_toolcall_effort", "never restart", "systemctl --user",
-                "run/END", "150 s"):
+                "slotstream-qwen4-guardian.service", "slotstream-qwen4-reposo.timer",
+                "qwen4-front/tree", "reset-failed", "run/END", "150 s"):
         assert pin in text, pin
     assert "CLOUD=on" not in text
 
@@ -1848,10 +1854,20 @@ def test_runbook_flags_exist_in_the_wrapper_and_serve():
         subparsers = next(a for a in parser._actions
                           if isinstance(a, argparse._SubParsersAction)).choices
         serve_flags |= set(subparsers[sub]._option_string_actions)
-    external = {"--user", "--filter",   # systemctl/journalctl and podman ps flags
+    service_flags = set()
+    for script in (guardian_mod.__file__, reposo_mod.__file__,
+                   str(SYNC_SCRIPT), str(INSTALL_SCRIPT)):
+        service_flags |= set(re.findall(r"(--[a-z0-9][a-z0-9-]+)",
+                                        Path(script).read_text()))
+    for module in (guardian_mod, reposo_mod):
+        for action in module.build_parser()._actions:
+            service_flags.update(action.option_strings)
+    external = {"--user", "--no-block",          # systemctl/journalctl flags
+                "--property",                    # loginctl show-user --property=Linger
+                "--filter",                      # podman ps --filter
                 "--dangerously-skip-permissions"}   # a claude-code flag the runbook forbids
     runbook_flags = set(re.findall(r"(--[a-z0-9][a-z0-9-]+)", text))
-    known = wrapper_flags | serve_flags | external
+    known = wrapper_flags | serve_flags | service_flags | external
     unknown = runbook_flags - known
     assert unknown == set(), unknown
     usage = "\n".join(WRAPPER.read_text().splitlines()[1:31])
@@ -1887,24 +1903,32 @@ def test_no_cpu_thermal_knob_is_touched():
 
 
 def test_wrapper_and_unit_share_the_podman_flag_contract():
+    """On-demand plan: the podman container contract stays pinned on the wrapper;
+    the unit pins how the wrapper is invoked instead of carrying podman flags."""
     wrapper = WRAPPER.read_text()
     unit = UNIT.read_text()
-    shared = ("--cpus=4", "--security-opt label=disable", "--device /dev/kfd",
-              "--device /dev/dri", "--group-add keep-groups", "--network host",
-              "--mount type=tmpfs,dst=/cache,tmpfs-size=8g",
-              "-e HOME=/cache/triton/home",
-              "-e TRITON_CACHE_DIR=/cache/triton/triton-cache",
-              "-e SLOTSTREAM_TUNING_DEVICE=gfx1151", "-e SLOTIO_BACKEND=hip",
-              "-w /work", "-e PYTHONPATH=/work", "-e PYTHONDONTWRITEBYTECODE=1",
-              "-e SLOTSTREAM_QWEN4_PROFILE",
-              "echo 1000 > /proc/self/oom_score_adj",
-              "/opt/venv/bin/python tools/amd/serve_qwen4.py serve",
-              "--state-dir /cache/triton", "--bind-host 127.0.0.1")
-    for flag in shared:
+    wrapper_only = ("--cpus=4", "--security-opt label=disable", "--device /dev/kfd",
+                    "--device /dev/dri", "--group-add keep-groups", "--network host",
+                    "--mount type=tmpfs,dst=/cache,tmpfs-size=8g",
+                    "-e HOME=/cache/triton/home",
+                    "-e TRITON_CACHE_DIR=/cache/triton/triton-cache",
+                    "-e SLOTSTREAM_TUNING_DEVICE=gfx1151", "-e SLOTIO_BACKEND=hip",
+                    "-w /work", "-e PYTHONPATH=/work", "-e PYTHONDONTWRITEBYTECODE=1",
+                    "-e SLOTSTREAM_QWEN4_PROFILE",
+                    "echo 1000 > /proc/self/oom_score_adj",
+                    "/opt/venv/bin/python tools/amd/serve_qwen4.py serve",
+                    "--state-dir /cache/triton", "--bind-host 127.0.0.1",
+                    "podman stop -t 150")
+    for flag in wrapper_only:
         assert flag in wrapper, flag
-        assert flag in unit, flag
+        assert flag not in unit, flag
     for unit_only in ("OOMScoreAdjust=1000", "KillMode=control-group",
-                      "TimeoutStopSec=180", "Restart=no", "podman stop -t 150"):
+                      "TimeoutStopSec=180", "Restart=no"):
         assert unit_only in unit
+    assert "qwen4_front_service.sh start --wait --profile ${SLOTSTREAM_QWEN4_PROFILE}" \
+        in unit
+    assert "--image ${IMAGE}" in unit
+    assert "${TREE} ${MODELS_DIR} ${QWEN4_ARTIFACT} ${STATE_DIR}" in unit
+    assert "qwen4_front_service.sh stop ${STATE_DIR}" in unit
     for entry in ("SLOTSTREAM_QWEN4_PORT", "SLOTSTREAM_EXTRA_BIND", "SLOTSTREAM_API_KEY"):
         assert entry in wrapper and entry in unit

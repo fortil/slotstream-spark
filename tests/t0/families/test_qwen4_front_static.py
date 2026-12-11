@@ -22,8 +22,13 @@ ROOT = Path(__file__).resolve().parents[3]
 FRONT = ROOT / "slotstream_spark" / "server" / "qwen4_front.py"
 SERVE = ROOT / "tools" / "amd" / "serve_qwen4.py"
 GATE_COMMON = ROOT / "tools" / "amd" / "qwen4_gate_common.py"
+GUARDIAN = ROOT / "tools" / "amd" / "qwen4_guardian.py"
 WRAPPER = ROOT / "tools" / "amd" / "qwen4_front_service.sh"
 UNIT = ROOT / "deploy" / "slotstream-qwen4-front.service"
+GUARDIAN_UNIT = ROOT / "deploy" / "slotstream-qwen4-guardian.service"
+REPOSO_UNIT = ROOT / "deploy" / "slotstream-qwen4-reposo.service"
+REPOSO_TIMER = ROOT / "deploy" / "slotstream-qwen4-reposo.timer"
+QWEN4_UNITS = (UNIT, GUARDIAN_UNIT, REPOSO_UNIT, REPOSO_TIMER)
 
 FRONT_ALLOWED = {
     "collections", "hashlib", "hmac", "importlib.util", "json", "select", "socket",
@@ -46,6 +51,10 @@ SERVE_ALLOWED = {
     "slotstream_spark.runtime",
     "slotstream_spark.server",
     "qwen4_gate_common",
+}
+GUARDIAN_ALLOWED = {
+    "argparse", "hmac", "json", "os", "shlex", "signal", "socket", "socketserver",
+    "subprocess", "sys", "threading", "time", "pathlib",
 }
 FORBIDDEN_ROOTS = {"starlette", "uvicorn", "fastapi", "httpx", "jinja2",
                    "tokenizers", "sglang", "step37_engine", "torch"}
@@ -119,10 +128,41 @@ def test_front_imports_succeed_with_torch_blocked():
 
 
 def test_no_bulk_reads_or_thermal_paths():
-    for path in (FRONT, SERVE, WRAPPER, UNIT):
+    for path in (FRONT, SERVE, WRAPPER, GUARDIAN, UNIT):
         text = path.read_text()
         for banned in BULK_READ_BANS + ("/sys/devices/system/cpu/cpufreq",):
             assert banned not in text, (path.name, banned)
+    for path in QWEN4_UNITS:
+        text = path.read_text()
+        for banned in BULK_READ_BANS:
+            assert banned not in text, (path.name, banned)
+
+
+def test_guardian_import_allowlist():
+    tree = ast.parse(GUARDIAN.read_text())
+    got = module_body_imports(tree)
+    assert got <= GUARDIAN_ALLOWED, sorted(got - GUARDIAN_ALLOWED)
+    assert import_roots(tree).isdisjoint(FORBIDDEN_ROOTS)
+
+
+def test_guardian_imports_succeed_with_torch_blocked():
+    """The guardian runs on the host's system python with torch absent: the demand
+    layer must import as a pure stdlib chain (numpy itself never loads here)."""
+    code = (
+        "import sys; sys.modules['torch'] = None; "
+        f"sys.path.insert(0, {str(ROOT / 'tools' / 'amd')!r}); "
+        "import qwen4_guardian as guardian; "
+        "print('guardian-ok')"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                          timeout=60, env={"PATH": "/usr/bin:/bin"})
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "guardian-ok"
+
+
+def test_guardian_never_touches_the_benchmark_clock_family():
+    for clock in BENCHMARK_CLOCKS:
+        assert clock not in GUARDIAN.read_text(), ("qwen4_guardian.py", clock)
 
 
 def test_wrapper_preflight_container_carries_label_disable():

@@ -393,6 +393,12 @@ run_serve() {  # -> the serve container's exit code
   fi
   mkdir -p "$STATE_DIR" "$LOG_DIR" "$RUN_DIR"
   log "serve starting profile=$PROFILE image=$IMAGE container=$CONTAINER_NAME"
+  # The reposo checker reads run/START as the serving-window start: refresh it at
+  # every real container launch so a retry restarts the idle clock with the window.
+  printf '%s\n' "$(date -u +%s)" > "$RUN_DIR/START"
+  # Clear a dead leftover container from a crash without ever touching a live one
+  # (never -f: .model.lock stays authoritative; a live container is never killed).
+  "$PODMAN_BIN" rm --ignore "$CONTAINER_NAME" >/dev/null 2>&1 || true
   CHILD=""
   "${CMD[@]}" > >(tee -a "$LOG_FILE" >&2) 2>&1 &
   CHILD=$!
@@ -440,6 +446,10 @@ cmd_start() {
     end_record stopped preflight 0
     return 0
   fi
+  # Stamp the serving-window start before the first preflight attempt; the reposo
+  # checker anchors its idle clock on this file (run_serve refreshes it at launch).
+  mkdir -p "$RUN_DIR"
+  printf '%s\n' "$(date -u +%s)" > "$RUN_DIR/START"
   resolve_preflight
   preflight_cycle
   cycle_rc=$?
