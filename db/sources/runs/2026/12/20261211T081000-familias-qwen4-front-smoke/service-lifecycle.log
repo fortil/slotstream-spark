@@ -1,0 +1,72 @@
+2026-12-11T05:32:39Z waiting profile=streamed rc=2 gtt_used_mib=unknown mem_avail_mib=unknown limit_mib=39612 floor_kb=55084111 next_poll_s=30
+2026-12-11T05:33:09Z waiting profile=streamed rc=2 gtt_used_mib=unknown mem_avail_mib=unknown limit_mib=39612 floor_kb=55084111 next_poll_s=60
+2026-12-11T05:34:09Z waiting profile=streamed rc=2 gtt_used_mib=unknown mem_avail_mib=unknown limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:36:10Z waiting profile=streamed rc=2 gtt_used_mib=unknown mem_avail_mib=unknown limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:38:24Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55584 limit_mib=39612 floor_kb=55084111 next_poll_s=30
+2026-12-11T05:38:55Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55603 limit_mib=39612 floor_kb=55084111 next_poll_s=60
+2026-12-11T05:39:55Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55579 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:41:56Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55659 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:43:56Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55669 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:45:57Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55637 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:47:57Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55864 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:49:58Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=56007 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:51:59Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55825 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:53:59Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55715 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:56:00Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55758 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T05:58:00Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55681 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:00:01Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55441 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:02:01Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55774 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:04:02Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55829 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:06:03Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55532 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:08:03Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55586 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:10:04Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55671 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:12:04Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55597 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:14:05Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55578 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:16:05Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55715 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:18:06Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=55910 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:20:06Z waiting profile=streamed rc=75 gtt_used_mib=60062 mem_avail_mib=56096 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:22:07Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=56086 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:24:08Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55195 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:26:08Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55213 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:28:09Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55261 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:30:09Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55078 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:32:10Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55406 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:34:11Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55165 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:36:11Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55074 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:38:12Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55145 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:40:12Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55259 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:42:13Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55160 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:44:13Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55032 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:46:14Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55580 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:48:15Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55822 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:50:15Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55939 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:52:16Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=56319 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:54:16Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=56037 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:56:17Z waiting profile=streamed rc=75 gtt_used_mib=60080 mem_avail_mib=55397 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T06:58:18Z waiting profile=streamed rc=75 gtt_used_mib=60217 mem_avail_mib=54831 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:00:18Z waiting profile=streamed rc=75 gtt_used_mib=60361 mem_avail_mib=54423 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:02:19Z waiting profile=streamed rc=75 gtt_used_mib=60361 mem_avail_mib=54547 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:04:20Z waiting profile=streamed rc=75 gtt_used_mib=60361 mem_avail_mib=54200 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:06:21Z waiting profile=streamed rc=75 gtt_used_mib=60361 mem_avail_mib=54224 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:08:21Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54086 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:10:22Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54077 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:12:23Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54100 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:14:24Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54089 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:16:24Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54228 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:18:25Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54499 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:20:26Z waiting profile=streamed rc=75 gtt_used_mib=60373 mem_avail_mib=54327 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:22:27Z waiting profile=streamed rc=75 gtt_used_mib=60375 mem_avail_mib=54090 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:24:27Z waiting profile=streamed rc=75 gtt_used_mib=60375 mem_avail_mib=54341 limit_mib=39612 floor_kb=55084111 next_poll_s=120
+2026-12-11T07:26:28Z preflight ok: profile=streamed gtt_used_mib=35894 mem_avail_mib=87157
+2026-12-11T07:26:28Z serve starting profile=streamed image=slotstream-amd:local container=slotstream-qwen4-front
+{"profile": "streamed", "pool_records": 5880, "window": 32768, "toolcall_effort": "high", "event": "ready", "ts": "2026-12-11T07:28:01Z"}
+{"vm_rss_mib": 3097, "device_reserved_mib": 0, "mem_avail_mib": 84677, "gtt_used_mib": 36379, "event": "unload", "ts": "2026-12-11T07:39:49Z"}
+{"rc": 0, "event": "stopped", "ts": "2026-12-11T07:39:49Z"}
+2026-12-11T07:55:09Z preflight ok: profile=streamed gtt_used_mib=35894 mem_avail_mib=86838
+2026-12-11T07:55:09Z serve starting profile=streamed image=slotstream-amd:local container=slotstream-qwen4-front
+{"profile": "streamed", "pool_records": 5880, "window": 32768, "toolcall_effort": "high", "event": "ready", "ts": "2026-12-11T07:56:17Z"}
+{"vm_rss_mib": 2691, "device_reserved_mib": 0, "mem_avail_mib": 84373, "gtt_used_mib": 36378, "event": "unload", "ts": "2026-12-11T08:03:35Z"}
+{"rc": 0, "event": "stopped", "ts": "2026-12-11T08:03:35Z"}
+2026-12-11T08:08:55Z preflight ok: profile=streamed gtt_used_mib=35894 mem_avail_mib=86754
+2026-12-11T08:08:55Z serve starting profile=streamed image=slotstream-amd:local container=slotstream-qwen4-front
+{"profile": "streamed", "pool_records": 5880, "window": 32768, "toolcall_effort": "high", "event": "ready", "ts": "2026-12-11T08:09:53Z"}

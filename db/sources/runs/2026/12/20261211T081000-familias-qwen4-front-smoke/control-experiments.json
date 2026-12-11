@@ -1,0 +1,95 @@
+{
+ "label": "familias-qwen4-front-smoke-control-experiments",
+ "date": "2026-12-11",
+ "purpose": "localize the certified_tool_high_prefix fork seen through the HTTP front",
+ "certified_capture": {
+  "source": "db/sources/runs/2026/12/20261208T205513-familias-qwen4-gate-toolcall/engine-free.json",
+  "row": "free-p00-high",
+  "new_tokens": 40,
+  "gen_ids": [760, 1156, 369, 9859, 364, 279, 8831, 303, 11751, 13, 8722, 5224, 1562, 13, 248069, 248058, 198, 27, 1628, 27362, 67017, 29, 198, 27, 15704, 28, 8656, 29, 198, 57590, 198, 510, 15704, 29, 198, 510, 1628, 29, 198, 248059],
+  "prompt_sha256": "dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1",
+  "prompt_tokens": 679
+ },
+ "engine_direct_runs": [
+  {
+   "id": "run-A",
+   "context": "fresh single-prompt process, reusing the front's compiled Triton cache (front compiled 07:26 with llama-server resident)",
+   "outcome": "fork at step 10: chose 248069 (</think>) where the capture chose 8722 ( Simple)",
+   "gen_ids": [760, 1156, 369, 9859, 364, 279, 8831, 303, 11751, 13, 248069, 248058, 198, 27, 1628, 27362, 67017, 29, 198, 27, 15704, 28, 8656, 29, 198, 57590, 198, 510, 15704, 29, 198, 510, 1628, 29, 198, 248059, 248046, 198, 248044, 248044],
+   "completion_tokens_reported_by_front": 37
+  },
+  {
+   "id": "run-B",
+   "context": "window replica: tools/amd/run.sh discipline (CPU boost off, scaling_max_freq 3 GHz cap, saved and restored) plus a fresh Triton cache",
+   "outcome": "matches the capture, all 40 tokens",
+   "gen_ids": [760, 1156, 369, 9859, 364, 279, 8831, 303, 11751, 13, 8722, 5224, 1562, 13, 248069, 248058, 198, 27, 1628, 27362, 67017, 29, 198, 27, 15704, 28, 8656, 29, 198, 57590, 198, 510, 15704, 29, 198, 510, 1628, 29, 198, 248059]
+  },
+  {
+   "id": "run-C",
+   "context": "fresh Triton cache, no CPU knobs (isolates run-B's two variables)",
+   "outcome": "matches the capture, all 40 tokens",
+   "gen_ids": "identical to run-B"
+  },
+  {
+   "id": "run-two-request",
+   "context": "one adapter-level process, a 28-token chat request then engine reset, then the control; Triton cache warm from run-C",
+   "outcome": "matches the capture, all 40 tokens: a prior request at the adapter level does not fork",
+   "chat_prompt_tokens": 28,
+   "chat_gen_ids": [3793, 248046, 198, 248044, 14162, 25, 6558, 220],
+   "gen_ids": "identical to run-B",
+   "closest_top2_logit_gaps": [
+    {"step": 10, "gap": 0.047119140625},
+    {"step": 4, "gap": 0.3759307861328125},
+    {"step": 2, "gap": 1.130685806274414},
+    {"step": 11, "gap": 2.072263717651367}
+   ]
+  }
+ ],
+ "front_runs": [
+  {
+   "id": "smoke-0733Z",
+   "context": "first smoke, front loaded 07:26 with llama-server resident",
+   "outcome": "fork: served reasoning 44 chars, expected 62, first difference at index 44; tool get_weather args {city: Paris} correct"
+  },
+  {
+   "id": "diag-0737Z",
+   "context": "second front process (relaunched 07:38, cache reused)",
+   "outcome": "fork: served reasoning 44 chars, expected 62, first difference at index 44"
+  },
+  {
+   "id": "smoke-0800Z",
+   "context": "front relaunched 07:55 with a wiped cache, fresh Triton compile on a quiet host",
+   "outcome": "fork: same signature; 11 of 12 smoke checks ok"
+  },
+  {
+   "id": "first-request-0810Z",
+   "context": "front relaunched 08:08 (cache reused), the control POSTed as the process's first generation request",
+   "outcome": "fork: served reasoning 44 chars, expected 62, first difference at index 44"
+  }
+ ],
+ "triton_cache_evidence": {
+  "front_cache_keys": 97,
+  "experiment_cache_keys": 93,
+  "front_only_keys": [
+   {"cache_group": "HABKELZBBCZPY3UHPRTDBZ3G55T6FTUB25INWVODNDRW2O6ZZJHA", "kernel": "_gate_up6"},
+   {"cache_group": "J3TUMMFGDZUF4BBB7SNKT6LCFB2PWGKFKGNHYBUDBJM7ZAVNQBAA", "kernel": "_qsa_sparse_paged_gqa_splitk_kernel"},
+   {"cache_group": "JNNG56N5IG5ORYHGNTVSIW3XMR4DMVMWL7GPLYSQC6ZZRQ2PYPEQ", "kernel": "_qsa_merge_splitk_kernel"},
+   {"cache_group": "Z7XUCI563N3LWIND2YIKJLNOOUWZZYUYUHVOOXDYCZ5QIPFJH2RQ", "kernel": "_down6"}
+  ],
+  "experiment_only_keys": [],
+  "shared_key_binaries": "all 93 shared-key .hsaco/.cubin binaries byte-identical between the front cache and the matching experiment cache (sha256 join)",
+  "reading": "the extra keys are bystander variants for the chat prefills' argument classes; every binary the control request can reach is identical, so the fork comes from runtime state, not compiled code"
+ },
+ "ruled_out": [
+  "prompt content: the served prompt sha256 and token count match the certified capture in every run",
+  "sampling: the boundary is greedy-only and the argmax runs on host numpy (np.argmax, first maximum, deterministic)",
+  "compiled kernels: shared-key binaries byte-identical; tuning tables are static shape-keyed files in the tree",
+  "artifact: manifest.json sha256 e400654b10b868f6b8398e567613420fd975b68c407cc78aeade5558545d29ca matches the serving window's pin",
+  "code: slotstream_spark/runtime and slotstream_spark/kernels are byte-identical between the serving window tree and this branch (only the pure transient-bytes helper was added)",
+  "image: slotstream-amd:local sha256:473c1cef, the digest the serving window ran",
+  "host: no reboot since 2026-11-10, same kernel cmdline, no GPU resets in the journal",
+  "CPU thermal knobs: run-B applied them and matched, run-C did not and matched anyway"
+ ],
+ "boundary": "front-shaped processes (stdlib HTTP server, tokenizer, encoder, sockets, request threads) fork the certified prefix deterministically (4 of 4 instances, including the control as the first request of a fresh process); bench-shaped adapter processes reproduce it (3 of 3, including with a prior request). The divergence needs roughly one bf16 ULP somewhere upstream to flip the step-10 near-tie whose healthy gap is 0.047. Root cause not pinned to a line; owned by the named follow-up slice.",
+ "operator": "orchestrator (slotstream-spark families-qwen4-front)"
+}

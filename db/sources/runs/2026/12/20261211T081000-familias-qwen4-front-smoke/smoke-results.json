@@ -1,0 +1,70 @@
+{
+ "checks": [
+  {
+   "name": "health_ready",
+   "ok": true,
+   "detail": "ready payload: {\"status\": \"ready\", \"profile\": \"streamed\", \"model\": \"qwen4-35b-a3b\", \"pool_records\": 5880, \"window\": 32768, \"toolcall_effort\": \"high\", \"vm_rss_mib\": 990, \"device_reserved_mib\": 33372, \"mem_avail_mib\": 52693, \"gtt_used_mi"
+  },
+  {
+   "name": "loading_shape_seen",
+   "ok": true,
+   "detail": "the driver attached after ready; the 503 shape is pinned by the Mac battery"
+  },
+  {
+   "name": "health_profile_fields",
+   "ok": true,
+   "detail": "{\"profile\": \"streamed\", \"model\": \"qwen4-35b-a3b\", \"pool_records\": 5880, \"window\": 32768, \"toolcall_effort\": \"high\"}"
+  },
+  {
+   "name": "models_payload",
+   "ok": true,
+   "detail": "{\"id\": \"qwen4-35b-a3b\", \"object\": \"model\", \"created\": 1796975709, \"owned_by\": \"slotstream-spark\", \"context_window\": 32768, \"max_output_tokens\": 4096, \"serving_profile\": \"streamed\"}"
+  },
+  {
+   "name": "root_text",
+   "ok": true,
+   "detail": "slotstream-spark qwen4 front is running"
+  },
+  {
+   "name": "metrics_text",
+   "ok": true,
+   "detail": "state line and request counters present"
+  },
+  {
+   "name": "memory_guard_envelope",
+   "ok": true,
+   "detail": "mem_avail_mib=52693 gtt_used_mib=69414 vm_rss_mib=990 limit_mib=76967"
+  },
+  {
+   "name": "chat_nonstream",
+   "ok": true,
+   "detail": "finish_reason=stop content='OK.'"
+  },
+  {
+   "name": "chat_sse",
+   "ok": true,
+   "detail": "ctype=text/event-stream events=16 final_finish='stop'"
+  },
+  {
+   "name": "control_prompt_identity",
+   "ok": true,
+   "detail": "rebuilt sha256=dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1 capture=dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1 tokens=679"
+  },
+  {
+   "name": "certified_tool_high_prefix",
+   "ok": false,
+   "detail": "reasoning_prefix_match=False tool=get_weather args={'city': 'Paris'}"
+  },
+  {
+   "name": "collision_429_and_sse",
+   "ok": true,
+   "detail": "codes=[200, 429] retry_after=5 single_stream_id=True"
+  },
+  {
+   "name": "request_log_sanitized",
+   "ok": true,
+   "detail": "11 lines, keys within the documented set"
+  }
+ ],
+ "all_ok": false
+}

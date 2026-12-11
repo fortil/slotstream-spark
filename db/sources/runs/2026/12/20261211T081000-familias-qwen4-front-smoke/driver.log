@@ -1,0 +1,13 @@
+ok   health_ready: ready payload: {"status": "ready", "profile": "streamed", "model": "qwen4-35b-a3b", "pool_records": 5880, "window": 32768, "toolcall_effort": "high", "vm_rss_mib": 990, "device_reserved_mib": 33372, "
+ok   loading_shape_seen: the driver attached after ready; the 503 shape is pinned by the Mac battery
+ok   health_profile_fields: {"profile": "streamed", "model": "qwen4-35b-a3b", "pool_records": 5880, "window": 32768, "toolcall_effort": "high"}
+ok   models_payload: {"id": "qwen4-35b-a3b", "object": "model", "created": 1796975709, "owned_by": "slotstream-spark", "context_window": 32768, "max_output_tokens": 4096, "serving_profile": "streamed"}
+ok   root_text: slotstream-spark qwen4 front is running
+ok   metrics_text: state line and request counters present
+ok   memory_guard_envelope: mem_avail_mib=52693 gtt_used_mib=69414 vm_rss_mib=990 limit_mib=76967
+ok   chat_nonstream: finish_reason=stop content='OK.'
+ok   chat_sse: ctype=text/event-stream events=16 final_finish='stop'
+ok   control_prompt_identity: rebuilt sha256=dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1 capture=dafdb565defdaa6fed993c89456071be3c0e6093b22500c5502b7799ca822ba1 tokens=679
+FAIL certified_tool_high_prefix: reasoning_prefix_match=False tool=get_weather args={'city': 'Paris'}
+ok   collision_429_and_sse: codes=[200, 429] retry_after=5 single_stream_id=True
+ok   request_log_sanitized: 11 lines, keys within the documented set
