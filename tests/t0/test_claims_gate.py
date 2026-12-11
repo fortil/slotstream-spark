@@ -110,7 +110,9 @@ def test_repository_claims_gate_passes(capsys):
     out = capsys.readouterr().out
     assert "0 failures" in out
     n = len(list((ROOT / "db/records/claims").glob("claim-*.md")))
-    assert 15 <= n <= 30
+    # the ceiling only catches runaway duplication; the family slices pushed the
+    # honest count past the original 30
+    assert 15 <= n <= 60
     assert (ROOT / "db/records/claims/claim-vs-llamacpp-arm-b.md").exists()
 
 
