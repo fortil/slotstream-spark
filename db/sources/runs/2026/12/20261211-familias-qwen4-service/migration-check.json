@@ -5,7 +5,7 @@
   "plan": "PLAN-qwen4-service.md steps 11-12",
   "outcome": "migrated_with_live_found_installer_fix",
   "commit_sha": "d3c5743de161bac7f384c869c12ef18242366e22",
-  "tar_sha256": "0ae7f433bccce8546b8e15fcd292e173fc9195369396da3d24b74c080641277f",
+  "tar_sha256": "393f530dea629f49de016555ab939615fd0986bd56567126a471a0b95ef6b867",
   "tar_sha256_verified_before_extract": true,
   "durable_tree_verified": true,
   "deployed_commit_matches_head": true,
@@ -51,5 +51,6 @@
     "post_response": "429 code starting, start invoked, 0.02s",
     "unit_result": "active (running), wrapper in wait-and-retry preflight",
     "load_pending_note": "the resident neighbor holds 59396 MiB GTT over the 39612 limit; the wrapper polls every 120s and loads when it clears, as designed"
-  }
+  },
+  "units_status_capture": "post-fix --check output (check ok, front linked never enabled, guardian and reposo timer active, Linger=yes)"
 }

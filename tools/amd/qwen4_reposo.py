@@ -37,6 +37,7 @@ DEFAULT_STOP_SCRIPT = str(Path(__file__).resolve().parent / "qwen4_front_service
 IDLE_MINUTES_DEFAULT = 20.0
 METRICS_TIMEOUT_S = 5.0
 COMMAND_TIMEOUT_S = 15.0
+STOP_TIMEOUT_S = 200.0  # the wrapper stop drains up to 150 s (podman stop -t 150)
 REQUEST_LOG_TAIL_BYTES = 65536
 ACTIVE_STATES = frozenset({"active", "activating", "reloading"})
 OOM_SCORE_ADJ_PATH = "/proc/self/oom_score_adj"
@@ -73,7 +74,8 @@ def fetch_metrics(metrics_url):
     if not metrics_url:
         return None
     try:
-        with urllib.request.urlopen(metrics_url, timeout=METRICS_TIMEOUT_S) as answer:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(metrics_url, timeout=METRICS_TIMEOUT_S) as answer:
             body = answer.read(1 << 20).decode("utf-8", "replace")
         return parse_metrics(body)
     except (OSError, ValueError, EOFError):
@@ -264,7 +266,7 @@ def run_reposo(args, *, now=None):
         argv = [args.stop_script, "stop", str(args.state_dir)]
         try:
             proc = subprocess.run(argv, capture_output=True, text=True,
-                                  timeout=COMMAND_TIMEOUT_S)
+                                  timeout=STOP_TIMEOUT_S)
             record["stop_rc"] = proc.returncode
         except (OSError, subprocess.SubprocessError) as exc:
             record["stop_rc"] = None

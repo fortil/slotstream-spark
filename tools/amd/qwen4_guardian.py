@@ -49,6 +49,7 @@ BACKEND_PROBE_S = 1.0             # backend connect timeout before the stub answ
 REQUEST_TIMEOUT_S = 15.0          # stub-path read timeout for one client request
 MAX_BODY_BYTES = 8 << 20          # stub-path body cap; the relay path forwards untouched
 RELAY_CHUNK = 65536
+SPLICE_JOIN_TIMEOUT_S = 30.0
 STARTING_STATES = frozenset({"active", "activating", "reloading"})
 FAILED_STATE = "failed"
 EXTRA_BIND_WILDCARDS = ("0.0.0.0", "::", "*")
@@ -249,8 +250,16 @@ def _splice(client, backend):
     upstream = threading.Thread(target=pump, args=(backend, client), daemon=True)
     downstream.start()
     upstream.start()
-    downstream.join()
-    upstream.join()
+    # a client that never sends FIN after the backend half-closes would hold the
+    # threads and sockets open until process exit; bound the wait and force the
+    # release (the daemon pump threads die on the closed sockets' OSError)
+    downstream.join(SPLICE_JOIN_TIMEOUT_S)
+    upstream.join(SPLICE_JOIN_TIMEOUT_S)
+    for sock in (client, backend):
+        try:
+            sock.close()
+        except OSError:
+            pass
 
 
 # --- the stub protocol -----------------------------------------------------------------------
@@ -482,12 +491,13 @@ def run_guardian(args):
     except ValueError as exc:
         print(f"guardian: {exc}", file=sys.stderr)
         return 2
+    api_key = args.api_key if args.api_key else os.environ.get("SLOTSTREAM_API_KEY", "")
     set_oom_score_adj_best_effort()
     try:
         servers = [_GuardianServer((args.listen_host, args.listen_port), guardian)]
         if extra_bind:
             servers.append(_GuardianServer((extra_bind, args.listen_port), guardian,
-                                           requires_key=True, api_key=args.api_key))
+                                           requires_key=True, api_key=api_key))
     except OSError as exc:
         print(f"guardian: cannot bind: {exc}", file=sys.stderr)
         return 2
