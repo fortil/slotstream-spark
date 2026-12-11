@@ -1,60 +1,47 @@
 [Unit]
-Description=slotstream-spark Qwen4 HTTP front on the AMD host: one resident Qwen4Engine behind the stdlib front, loopback 127.0.0.1:18436
+Description=slotstream-spark Qwen4 HTTP front on the AMD host: one resident Qwen4Engine behind the stdlib front on loopback 127.0.0.1:18438
+# On-demand topology (tools/amd/QWEN4-FRONT-RUNBOOK.md): clients target the guardian on
+# 127.0.0.1:18436 (slotstream-qwen4-guardian.service); this unit serves the backend on
+# 127.0.0.1:18438 and is only started on demand by the guardian's wake and stopped by
+# slotstream-qwen4-reposo.service through the wrapper's clean stop. Never enable this
+# unit at boot; boot persistence lives on guardian.service and reposo.timer only.
 # Coexistence: one model process of this project at a time (.model.lock), loopback only,
-# never a CPU thermal knob in this unit, never enabled at boot until the operator opts in.
-# Install under ~/.config/systemd/user/, then: systemctl --user daemon-reload
-#   systemctl --user start slotstream-qwen4-front.service
+# never a CPU thermal knob in this unit.
+#
+# Install under ~/.config/systemd/user/ (tools/amd/install_qwen4_units.sh links it),
+# then: systemctl --user daemon-reload
 
 [Service]
 Type=simple
-# Optional runtime env (KEY=value lines, mode 600, outside the tree): SLOTSTREAM_QWEN4_PROFILE,
-# SLOTSTREAM_QWEN4_PORT, SLOTSTREAM_EXTRA_BIND, SLOTSTREAM_API_KEY. Values here override the
-# Environment= defaults below, nothing else.
-EnvironmentFile=-%h/slotstream-amd/qwen4-front.env
 # Layout the plan fixes: the synced tree (read-only in the container), the read-only models
 # parent, the artifact name under it, and the writable state dir. Edit to match the host.
-Environment=TREE=%h/slotstream-amd/tree
+Environment=TREE=%h/slotstream-amd/qwen4-front/tree
 Environment=MODELS_DIR=%h/models
 Environment=QWEN4_ARTIFACT=qwen4-35b-a3b-artifact
 Environment=STATE_DIR=%h/slotstream-amd/qwen4-front
 Environment=IMAGE=slotstream-amd:local
-# Safe defaults; the env file overrides. An empty SLOTSTREAM_EXTRA_BIND means no extra bind,
-# and a set extra bind without a key makes serve_qwen4.py refuse with exit 2 (fail closed).
+# Safe defaults; the env file overrides. The front serves the backend loopback port 18438;
+# 18436 belongs to the guardian and 18437 to the documented tunnel.
 Environment=SLOTSTREAM_QWEN4_PROFILE=streamed
-Environment=SLOTSTREAM_QWEN4_PORT=
+Environment=SLOTSTREAM_QWEN4_PORT=18438
+# An empty SLOTSTREAM_EXTRA_BIND means no extra bind, and a set extra bind without a key
+# makes serve_qwen4.py refuse with exit 2 (fail closed). An extra bind is a backend (18438)
+# listener that bypasses the guardian, never wakes this unit, and is for same-host consumers.
 Environment=SLOTSTREAM_EXTRA_BIND=
 Environment=SLOTSTREAM_API_KEY=
-ExecStart=/usr/bin/podman run --rm --name slotstream-qwen4-front \
-  --cpus=4 \
-  --security-opt label=disable \
-  --device /dev/kfd --device /dev/dri \
-  --group-add keep-groups \
-  --network host \
-  --mount type=tmpfs,dst=/cache,tmpfs-size=8g \
-  -v ${STATE_DIR}:/cache/triton \
-  -v ${MODELS_DIR}:/models:ro \
-  -v ${TREE}:/work:ro \
-  -e HOME=/cache/triton/home \
-  -e TRITON_CACHE_DIR=/cache/triton/triton-cache \
-  -e SLOTSTREAM_TUNING_DEVICE=gfx1151 \
-  -e SLOTIO_BACKEND=hip \
-  -w /work \
-  -e PYTHONPATH=/work \
-  -e PYTHONDONTWRITEBYTECODE=1 \
-  -e SLOTSTREAM_QWEN4_PROFILE \
-  -e SLOTSTREAM_QWEN4_PORT \
-  -e SLOTSTREAM_EXTRA_BIND \
-  -e SLOTSTREAM_API_KEY \
-  --entrypoint /bin/sh \
-  ${IMAGE} -c 'echo 1000 > /proc/self/oom_score_adj; exec /opt/venv/bin/python tools/amd/serve_qwen4.py serve --state-dir /cache/triton --bind-host 127.0.0.1 --artifact /models/${QWEN4_ARTIFACT}'
-ExecStop=/usr/bin/podman stop -t 150 slotstream-qwen4-front
-# AGENTS.md: oom_score_adj 1000 on every process this project starts; the entrypoint writes it
-# inside the container too, and serve_qwen4.py verifies it before anything heavy (exit 75).
+# Optional runtime env (KEY=value lines, mode 600, outside the tree): SLOTSTREAM_QWEN4_PROFILE,
+# SLOTSTREAM_QWEN4_PORT, SLOTSTREAM_EXTRA_BIND, SLOTSTREAM_API_KEY. Values here override the
+# Environment= defaults above, nothing else.
+EnvironmentFile=-%h/slotstream-amd/qwen4-front.env
+# The wrapper owns preflight, the memory guard, rc.txt/END bookkeeping and the clean stop.
+ExecStart=/usr/bin/bash ${TREE}/tools/amd/qwen4_front_service.sh start --wait --profile ${SLOTSTREAM_QWEN4_PROFILE} --image ${IMAGE} ${TREE} ${MODELS_DIR} ${QWEN4_ARTIFACT} ${STATE_DIR}
+ExecStop=/usr/bin/bash ${TREE}/tools/amd/qwen4_front_service.sh stop ${STATE_DIR}
+# AGENTS.md: oom_score_adj 1000 on every process this project starts; the wrapper's entrypoint
+# writes it inside the container too, and serve_qwen4.py verifies it before anything heavy (exit 75).
 OOMScoreAdjust=1000
 KillMode=control-group
 # SIGTERM drain of the active decode loop is bounded at 150 s inside this 180 s window.
 TimeoutStopSec=180
+# The unit fails or exits when the serve ends; the guardian never auto-restarts a failed
+# unit (503 aborted until the operator runs systemctl --user reset-failed).
 Restart=no
-
-[Install]
-WantedBy=default.target

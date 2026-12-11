@@ -1,0 +1,23 @@
+[Unit]
+Description=slotstream-spark Qwen4 reposo idle checker: clean-stops the front after 20 idle minutes
+# Fired by slotstream-qwen4-reposo.timer every 5 minutes. The checker reads the front's
+# /metrics (busy, queue depth, state), run/START and logs/requests.jsonl, and only when
+# the front has been idle past the threshold runs the wrapper's clean stop. Any ambiguity
+# (busy, queued, loading, unreachable metrics, unknown start time) keeps the front up:
+# fail safe. See tools/amd/QWEN4-FRONT-RUNBOOK.md.
+
+[Service]
+Type=oneshot
+# Layout defaults; edit to match the host. The checker runs with its own defaults (unit,
+# metrics URL, 20 idle minutes, stop script) and only the state dir is passed.
+Environment=TREE=%h/slotstream-amd/qwen4-front/tree
+Environment=STATE_DIR=%h/slotstream-amd/qwen4-front
+# Optional runtime env (KEY=value lines, mode 600, outside the tree). Values here override
+# the Environment= defaults above, nothing else.
+EnvironmentFile=-%h/slotstream-amd/qwen4-front.env
+ExecStart=/usr/bin/python3 ${TREE}/tools/amd/qwen4_reposo.py --state-dir ${STATE_DIR}
+# AGENTS.md: oom_score_adj 1000 on every process this project starts.
+OOMScoreAdjust=1000
+# A stop run inside this window: preflight skip paths return at once; a real stop drains
+# the decode loop bounded at 150 s inside the wrapper's 180 s contract.
+TimeoutStartSec=180

@@ -1,0 +1,15 @@
+[Unit]
+Description=slotstream-spark Qwen4 reposo schedule: poll the idle checker every 5 minutes
+# Wakes slotstream-qwen4-reposo.service every 5 minutes after boot and after each run.
+# AccuracySec keeps the poll within a 30 s window so the front is measured, not hammered.
+# Persistent=false: a host that was off does not owe a catch-up run on boot.
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=false
+Unit=slotstream-qwen4-reposo.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,37 @@
+[Unit]
+Description=slotstream-spark Qwen4 demand guardian: always-on loopback 127.0.0.1:18436 relaying to the front on 127.0.0.1:18438
+# The guardian is the address clients use. It answers GET routes itself (503 stopped,
+# 200 metrics) without waking anything, wakes the front unit on a POST to
+# /v1/chat/completions (429 starting, Retry-After 10), splices bytes once the front
+# accepts TCP, and refuses auto-restart while the front unit is failed (503 aborted
+# until systemctl --user reset-failed). Standard library only, zero thermal knobs.
+# See tools/amd/QWEN4-FRONT-RUNBOOK.md.
+#
+# Install under ~/.config/systemd/user/ (tools/amd/install_qwen4_units.sh links and
+# enables this unit at boot), then: systemctl --user daemon-reload
+
+[Service]
+Type=simple
+# Layout defaults; edit to match the host. The guardian uses its parser defaults for
+# the loopback pair (18436 -> 18438) and the unit name; only the state dir is passed.
+Environment=TREE=%h/slotstream-amd/qwen4-front/tree
+Environment=STATE_DIR=%h/slotstream-amd/qwen4-front
+# Fail-closed defaults: no extra bind unless the env file sets one, and a set extra
+# bind without a key makes the guardian refuse with exit 2. An extra bind on the
+# guardian requires Bearer auth on every request and answers with Connection: close.
+Environment=SLOTSTREAM_EXTRA_BIND=
+Environment=SLOTSTREAM_API_KEY=
+# Optional runtime env (KEY=value lines, mode 600, outside the tree): SLOTSTREAM_EXTRA_BIND,
+# SLOTSTREAM_API_KEY. Values here override the Environment= defaults above, nothing else.
+EnvironmentFile=-%h/slotstream-amd/qwen4-front.env
+ExecStart=/usr/bin/python3 ${TREE}/tools/amd/qwen4_guardian.py --state-dir ${STATE_DIR}
+# AGENTS.md: oom_score_adj 1000 on every process this project starts.
+OOMScoreAdjust=1000
+KillMode=control-group
+# The guardian is a lightweight relay: stop it promptly, in-flight stub answers are short.
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
