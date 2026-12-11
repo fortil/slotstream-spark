@@ -149,7 +149,14 @@ if [ "$linger" != "Linger=yes" ]; then
 fi
 systemctl --user enable $ENABLE_SET || die 2 "enable $ENABLE_SET failed"
 echo "enabled: $ENABLE_SET (never $FRONT)"
-systemctl --user disable "$FRONT" >/dev/null 2>&1 || true
+# the front carries no [Install] section, so it can never be boot-enabled; a
+# disable call here would be worse than a no-op: systemd 259 removes the
+# unit-dir symlink of a linked unit on disable, which flips the front to
+# not-found and kills the guardian wake path. Stale enablement from an older
+# install is cleaned by unlinking only wants-dir links, never via disable.
+for wants in "$UNIT_DIR/default.target.wants" "$UNIT_DIR/multi-user.target.wants"; do
+  rm -f "$wants/$FRONT" 2>/dev/null || true
+done
 if [ "$NO_START" -eq 0 ]; then
   systemctl --user start $ENABLE_SET || die 2 "start $ENABLE_SET failed"
   echo "started: $ENABLE_SET"

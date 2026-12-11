@@ -283,6 +283,10 @@ def test_sync_refuses_without_a_target_and_without_amd_host(tmp_path, monkeypatc
 # --- part (c): the unit installer ------------------------------------------------------------------
 FAKE_SYSTEMCTL = ('#!/usr/bin/env bash\n'
                   'echo "systemctl $*" >> "$FAKE_LOG"\n'
+                  'if [ "$1" = "--user" ] && [ "$2" = "disable" ]; then\n'
+                  '  rm -f "$FAKE_UNIT_DIR/$3"\n'
+                  '  exit 0\n'
+                  'fi\n'
                   'if [ "$1" = "--user" ] && [ "$2" = "is-enabled" ]; then\n'
                   '  case " $FAKE_ENABLED " in\n'
                   '    *" $3 "*) echo enabled ;;\n'
@@ -312,7 +316,8 @@ def installer_env(tmp_path, bindir, *, enabled="", linger="yes", verify_rc=0):
     log = tmp_path / "fake-calls.log"
     return {"PATH": f"{bindir}:/usr/bin:/bin", "HOME": str(tmp_path),
             "FAKE_LOG": str(log), "FAKE_ENABLED": enabled,
-            "FAKE_LINGER": linger, "FAKE_VERIFY_RC": str(verify_rc)}, log
+            "FAKE_LINGER": linger, "FAKE_VERIFY_RC": str(verify_rc),
+            "FAKE_UNIT_DIR": str(tmp_path / "user-units")}, log
 
 
 def link_all_units(unit_dir):
@@ -335,9 +340,29 @@ def test_installer_links_and_enables_only_guardian_and_timer(tmp_path):
     calls = log.read_text()
     assert "systemctl --user daemon-reload" in calls
     assert f"systemctl --user enable {GUARDIAN_NAME} {TIMER_NAME}" in calls
-    assert f"systemctl --user disable {FRONT_NAME}" in calls
+    assert f"systemctl --user disable {FRONT_NAME}" not in calls
     assert f"systemctl --user start {GUARDIAN_NAME} {TIMER_NAME}" in calls
     assert "verify: ok" in proc.stdout
+
+
+def test_installer_never_disables_the_linked_front(tmp_path):
+    """systemd 259 removes a linked unit's symlink on disable (found live during
+    the migration): the installer must clean stale enablement by unlinking only
+    wants-dir links, so the front unit link survives every install."""
+    bindir = fake_bin_dir(tmp_path, None)
+    env, log = installer_env(tmp_path, bindir, enabled=f"{GUARDIAN_NAME} {TIMER_NAME}")
+    unit_dir = tmp_path / "user-units"
+    link_all_units(unit_dir)
+    wants = unit_dir / "default.target.wants"
+    wants.mkdir()
+    (wants / FRONT_UNIT.name).symlink_to(str(FRONT_UNIT))
+    proc = subprocess.run(
+        ["bash", str(INSTALL), "--tree", str(ROOT), "--unit-dir", str(unit_dir)],
+        capture_output=True, text=True, timeout=120, env=env)
+    assert proc.returncode == 0, proc.stderr
+    assert (unit_dir / FRONT_UNIT.name).is_symlink(), "systemd 259 unlink modeled: the front link must survive"
+    assert not (wants / FRONT_UNIT.name).exists(), "stale wants link must be cleaned"
+    assert f"systemctl --user disable {FRONT_NAME}" not in log.read_text()
 
 
 def test_installer_with_linger_no_enables_nothing(tmp_path):
