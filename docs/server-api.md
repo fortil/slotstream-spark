@@ -13,6 +13,8 @@ The engine listens on loopback only and refuses to bind any other address (`slot
 
 The front is started by a systemd socket unit (`deploy/slotstream-spark.socket`, which hands the connection to `deploy/slotstream-spark-front.service`) and exits after 5 minutes with no engine and no connection. The engine exits after 1800 s without a request unless `SLOTSTREAM_IDLE_EXIT_S` says otherwise. The policy that decides whether a request may start the engine is in [memory-modes](memory-modes.md).
 
+The AMD-host Qwen4 serving front (`tools/amd/serve_qwen4.py`, loopback `127.0.0.1:18436`) is a separate process; its operator runbook and its documented deviations from this document are in [QWEN4-FRONT-RUNBOOK](../tools/amd/QWEN4-FRONT-RUNBOOK.md).
+
 ## Routes
 
 | Method and path | Dialect | Notes |

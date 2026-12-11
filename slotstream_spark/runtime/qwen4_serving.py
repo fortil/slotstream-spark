@@ -118,6 +118,15 @@ def serving_own_device_mib(spec, need, prefill_chunk) -> int:
             + SERVING_ACT_ALLOWANCE_BYTES) >> 20
 
 
+def serving_request_transient_bytes(spec, prefill_chunk) -> int:
+    """The transient device bytes one admitted request may allocate on top of the loaded
+    engine: the fp32 logits of one sub-block (twice, for the torch cat) plus the activation
+    allowance, the same frozen terms `serving_own_device_mib` adds at its end. The front's
+    per-request admission adds this to `pack_qwen4.DM12_FLOOR_BYTES`; a pure helper, never
+    a decode-path change."""
+    return 2 * prefill_chunk * spec.vocab_size * 4 + SERVING_ACT_ALLOWANCE_BYTES
+
+
 def serving_guard(meminfo_path, need, spec, prefill_chunk, drm_root) -> "qwen4_runtime.NeighborGuard":
     """The serving guard: the DM12 floor, the declared peak as budget and a running GTT limit
     of baseline plus slack plus `serving_own_device_mib`."""

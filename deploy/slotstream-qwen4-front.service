@@ -1,0 +1,60 @@
+[Unit]
+Description=slotstream-spark Qwen4 HTTP front on the AMD host: one resident Qwen4Engine behind the stdlib front, loopback 127.0.0.1:18436
+# Coexistence: one model process of this project at a time (.model.lock), loopback only,
+# never a CPU thermal knob in this unit, never enabled at boot until the operator opts in.
+# Install under ~/.config/systemd/user/, then: systemctl --user daemon-reload
+#   systemctl --user start slotstream-qwen4-front.service
+
+[Service]
+Type=simple
+# Optional runtime env (KEY=value lines, mode 600, outside the tree): SLOTSTREAM_QWEN4_PROFILE,
+# SLOTSTREAM_QWEN4_PORT, SLOTSTREAM_EXTRA_BIND, SLOTSTREAM_API_KEY. Values here override the
+# Environment= defaults below, nothing else.
+EnvironmentFile=-%h/slotstream-amd/qwen4-front.env
+# Layout the plan fixes: the synced tree (read-only in the container), the read-only models
+# parent, the artifact name under it, and the writable state dir. Edit to match the host.
+Environment=TREE=%h/slotstream-amd/tree
+Environment=MODELS_DIR=%h/models
+Environment=QWEN4_ARTIFACT=qwen4-35b-a3b-artifact
+Environment=STATE_DIR=%h/slotstream-amd/qwen4-front
+Environment=IMAGE=slotstream-amd:local
+# Safe defaults; the env file overrides. An empty SLOTSTREAM_EXTRA_BIND means no extra bind,
+# and a set extra bind without a key makes serve_qwen4.py refuse with exit 2 (fail closed).
+Environment=SLOTSTREAM_QWEN4_PROFILE=streamed
+Environment=SLOTSTREAM_QWEN4_PORT=
+Environment=SLOTSTREAM_EXTRA_BIND=
+Environment=SLOTSTREAM_API_KEY=
+ExecStart=/usr/bin/podman run --rm --name slotstream-qwen4-front \
+  --cpus=4 \
+  --security-opt label=disable \
+  --device /dev/kfd --device /dev/dri \
+  --group-add keep-groups \
+  --network host \
+  --mount type=tmpfs,dst=/cache,tmpfs-size=8g \
+  -v ${STATE_DIR}:/cache/triton \
+  -v ${MODELS_DIR}:/models:ro \
+  -v ${TREE}:/work:ro \
+  -e HOME=/cache/triton/home \
+  -e TRITON_CACHE_DIR=/cache/triton/triton-cache \
+  -e SLOTSTREAM_TUNING_DEVICE=gfx1151 \
+  -e SLOTIO_BACKEND=hip \
+  -w /work \
+  -e PYTHONPATH=/work \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  -e SLOTSTREAM_QWEN4_PROFILE \
+  -e SLOTSTREAM_QWEN4_PORT \
+  -e SLOTSTREAM_EXTRA_BIND \
+  -e SLOTSTREAM_API_KEY \
+  --entrypoint /bin/sh \
+  ${IMAGE} -c 'echo 1000 > /proc/self/oom_score_adj; exec /opt/venv/bin/python tools/amd/serve_qwen4.py serve --state-dir /cache/triton --bind-host 127.0.0.1 --artifact /models/${QWEN4_ARTIFACT}'
+ExecStop=/usr/bin/podman stop -t 150 slotstream-qwen4-front
+# AGENTS.md: oom_score_adj 1000 on every process this project starts; the entrypoint writes it
+# inside the container too, and serve_qwen4.py verifies it before anything heavy (exit 75).
+OOMScoreAdjust=1000
+KillMode=control-group
+# SIGTERM drain of the active decode loop is bounded at 150 s inside this 180 s window.
+TimeoutStopSec=180
+Restart=no
+
+[Install]
+WantedBy=default.target
