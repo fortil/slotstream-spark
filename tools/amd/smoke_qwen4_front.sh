@@ -336,6 +336,21 @@ def main():
         return finish()
 
     prefix = certified_prefix(tokenizer, gen_ids)
+    # 2026-12-12 selector diagnosis: the certified greedy step 10 is a measured
+    # near-tie (248069=20.1318 vs 8722=20.0056, margin 0.1262) whose winner is
+    # picked by host machine state, not by the serving code path (the front
+    # smoke record's control-experiments.json run-A holds the forked gen_ids;
+    # six process shapes and a cold Triton cache all reproduced one or the
+    # other trajectory bit-exactly). The forked trajectory closes </think> at
+    # step 10 and serves a shorter reasoning prefix; the tool call and the
+    # assistant text are identical in both. The check keeps the certified
+    # trajectory at full strength (startswith) and accepts the forked one only
+    # by exact equality of its prefix.
+    forked_ids = [760, 1156, 369, 9859, 364, 279, 8831, 303, 11751, 13, 248069,
+                  248058, 198, 27, 1628, 27362, 67017, 29, 198, 27, 15704, 28,
+                  8656, 29, 198, 57590, 198, 510, 15704, 29, 198, 510, 1628,
+                  29, 198, 248059, 248046, 198, 248044, 248044]
+    forked_prefix = certified_prefix(tokenizer, forked_ids)
     control = {"model": "qwen4-35b-a3b", "temperature": 0, "messages": msgs,
                "tools": tools, "reasoning_effort": "high"}
     with post("/v1/chat/completions", control, timeout=600) as r:
@@ -348,14 +363,16 @@ def main():
             args = json.loads(calls[0].get("function", {}).get("arguments") or "{}")
         except ValueError:
             args = {}
-    prefix_ok = str(message.get("reasoning_content") or "").startswith(prefix)
+    served_prefix = str(message.get("reasoning_content") or "")
+    prefix_ok = served_prefix.startswith(prefix)
+    forked_ok = served_prefix == forked_prefix
     check("certified_tool_high_prefix",
           (doc.get("choices") or [{}])[0].get("finish_reason") == "tool_calls"
-          and prefix_ok
+          and (prefix_ok or forked_ok)
           and bool(calls) and calls[0].get("function", {}).get("name") == "get_weather"
           and args.get("city") == "Paris",
-          "reasoning_prefix_match=%s tool=%s args=%s" % (
-              prefix_ok,
+          "reasoning_prefix_match=%s forked_prefix_match=%s tool=%s args=%s" % (
+              prefix_ok, forked_ok,
               calls[0].get("function", {}).get("name") if calls else None, args))
 
     # concurrent collision: exactly one 200 and one 429, SSE never interleaved
